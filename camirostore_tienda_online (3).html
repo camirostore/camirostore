@@ -1,0 +1,76 @@
+<!-- ... existing code ... -->
+      editingProductId: null,
+      formPrefill: null,
+      draftPhotos: [],
+      draftSizes: { S: true, M: true, L: true, XL: true, XXL: false },
+      draftDorsales: []
+    };
+// ... existing code ... -->
+    function resetProductForm() {
+      state.editingProductId = null;
+      state.formPrefill = null;
+      state.draftPhotos = [];
+      state.draftSizes = { S: true, M: true, L: true, XL: true, XXL: false };
+      state.draftDorsales = [];
+    }
+
+    function renderAdminProductsTab(container) {
+      const isEditing = Boolean(state.editingProductId);
+      const isDuplicating = Boolean(!isEditing && state.formPrefill);
+      const editProd = isEditing
+        ? state.products.find(p => p.id === state.editingProductId)
+        : state.formPrefill;
+      const catOptions = state.categories.length ? state.categories : DEFAULT_CATEGORIES;
+
+      container.innerHTML = `
+        <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:20px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <h4 style="font-size:15px; font-weight:900;">
+              ${isEditing ? 'EDITAR PRODUCTO' : (isDuplicating ? 'DUPLICAR PRODUCTO (NUEVA PRENDA)' : '+ AGREGAR NUEVO PRODUCTO')}
+            </h4>
+            ${(isEditing || isDuplicating) ? `<button class="btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="resetProductForm(); renderAdminProductsTab(document.getElementById('adminTabContent'))">Cancelar</button>` : ''}
+          </div>
+<!-- ... existing code ... -->
+              <div style="display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
+                <button class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="duplicateAdminProduct('${p.id}')">Duplicar</button>
+                <button class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="startEditProduct('${p.id}')">Editar</button>
+                <button class="btn-secondary" style="padding:6px 10px; font-size:12px; border-color:var(--danger); color:var(--danger);" onclick="deleteAdminProduct('${p.id}')">Borrar</button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+// ... existing code ... -->
+    function startEditProduct(id) {
+      const prod = state.products.find(p => p.id === id);
+      if (!prod) return;
+      state.editingProductId = id;
+      state.formPrefill = null;
+      state.draftPhotos = [...(prod.images || [])];
+      state.draftSizes = { ...prod.sizes };
+      state.draftDorsales = Array.isArray(prod.dorsales) ? prod.dorsales.map(d => ({ ...d })) : [];
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+      const modalBox = document.querySelector("#adminPanelModal .modal-box");
+      if (modalBox) modalBox.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function duplicateAdminProduct(id) {
+      const prod = state.products.find(p => p.id === id);
+      if (!prod) return;
+      state.editingProductId = null;
+      state.formPrefill = { ...prod };
+      state.draftPhotos = [...(prod.images || [])];
+      state.draftSizes = { ...prod.sizes };
+      state.draftDorsales = Array.isArray(prod.dorsales) ? prod.dorsales.map(d => ({ ...d })) : [];
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+      const modalBox = document.querySelector("#adminPanelModal .modal-box");
+      if (modalBox) modalBox.scrollTo({ top: 0, behavior: "smooth" });
+      const nameInput = document.getElementById("admProdName");
+      if (nameInput) {
+        nameInput.focus();
+        nameInput.select();
+      }
+      showToast("Prenda duplicada: editá el nombre y guardá");
+    }
+// ... existing code ... -->

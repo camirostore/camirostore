@@ -2886,6 +2886,7 @@
       let t = stripAllEmojis(rawTitle)
         .replace(/\*+/g, "")
         .replace(/^(?:nuev[ao]s?\s+|ingres[oó]\s+|reingres[oó]\s+|lleg[oó]\s+|oferta\s+|promo\s+)/i, "")
+        .replace(/^\d{1,3}\s*[\.\-\)\:]\s+/, "")
         .trim()
         .toUpperCase();
       return t;
@@ -2899,16 +2900,6 @@
           /\b(?:cm|largo|ancho|cintura|t[oó]rax|torax|espalda|manga|reposo|estirada|axila|sisa)\b/i.test(clean)) {
         return true;
       }
-      return false;
-    }
-
-    function isPriceOrCurveLine(line) {
-      const clean = stripAllEmojis(line);
-      const low = clean.toLowerCase();
-      if (/\b(curva|precio|mayor|mayorista|menor|minorista|unidad|c\/u|cada\s+uno|valor|sin\s+nombre|con\s+nombre|sin\s+dorsal|con\s+dorsal|lisa)\b/i.test(low) && /\d/.test(low)) return true;
-      if (/^\$?\s*\d{1,3}(?:[.,]\d{3})+(?:\s*[.,])?\s*$/.test(clean)) return true;
-      if (/^\$\s*\d+(?:\s*[.,])?\s*$/.test(clean)) return true;
-      if (/^(?:precio|por\s+curva|por\s+mayor|mayor\s+y\s+unidad|sin\s+nombre|con\s+nombre|camiseta\s+con\s+nombre\s+y\s+n[uú]mero|camiseta\s+sin\s+nombre)\s*:?\s*$/i.test(low)) return true;
       return false;
     }
 
@@ -2930,14 +2921,13 @@
 
       const hasKidsKeywords = /\b(ni[ñn]o|ni[ñn]os|infantil|chicos|kids|juvenil|junior)\b/i.test(hay);
       const hasAdultLetters = /\b(xs|s|m|l|xl|xxl|3xl|4xl|5xl|6xl)\b/i.test(hay) || /\btalle\s*[1-5]\b/i.test(hay);
-      const hasKidsNumbers = /\b(6|8|10|12|14|16)\s*(al|a|-|y|,)\s*(8|10|12|14|16)\b/i.test(hay);
+      const hasKidsNumbers = /\b(4|6|8|10|12|14|16)\s*(al|a|-|y|,)\s*(6|8|10|12|14|16)\b/i.test(hay);
 
       const addIfExists = candidate => {
         const found = availableCats.find(c => c.toLowerCase() === candidate.toLowerCase());
         if (found) matched.add(found);
       };
 
-      // Coincidencia directa con nombres y palabras clave de categorías creadas en la tienda (ej: "Prendas Boca", "Camisetas retro")
       const stopWords = new Set(["prendas", "ropa", "indumentaria", "articulos", "artículos", "accesorios", "para", "de", "la", "el", "los", "las"]);
       availableCats.forEach(cat => {
         const cLow = cat.toLowerCase().trim();
@@ -2988,18 +2978,16 @@
       const isKidsContext = /\b(ni[ñn]o|ni[ñn]os|infantil|chicos|kids)\b/i.test(fullText);
       const orderedLetters = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "6XL"];
 
-      // Separar líneas explícitas de talles y líneas de medidas (ignorando líneas de curva para no contaminar)
       const nonCurveLines = lines.filter(l => !/\bcurva\b/i.test(l));
       const sizeLines = nonCurveLines.filter(l => /\b(talle|talles)\b/i.test(l) && !isMeasureDimensionLine(l));
       const measureLines = nonCurveLines.filter(l => isMeasureDimensionLine(l));
       const targetText = sizeLines.length ? sizeLines.join(" ") : nonCurveLines.join(" ");
 
-      // 1. Talle único
       if (/talle\s*[uú]nico/i.test(targetText)) {
         sizesObj["Único"] = true;
       }
 
-      // 2. Rangos de talles de niños (ej: 6 al 16, 4 a 16, 6-14)
+      // Rangos y listados de talles de niños (ej: 4 al 16, 6 al 16, 4-6-8-10-12-14-16)
       const kidsRangeRegex = /\b(4|6|8|10|12|14|16)\s*(?:al|a|-|hasta)\s*(6|8|10|12|14|16)\b/gi;
       let km;
       while ((km = kidsRangeRegex.exec(targetText)) !== null) {
@@ -3019,7 +3007,7 @@
         });
       }
 
-      // 3. Adultos: rangos numéricos (Talle 1 al 5, 1-5) y números sueltos -> SIEMPRE convertidos a letras S, M, L...
+      // Adultos: rangos numéricos (Talle 1 al 5, 1 al 6) y números sueltos -> convertidos a letras S, M, L, XL, XXL, 3XL...
       if (!isKidsContext) {
         const adultNumRangeRegex = /(?:talles?\s*:?\s*)?\b([1-9])\s*(?:al|a|-|hasta)\s*([1-9])\b/gi;
         let am;
@@ -3048,7 +3036,7 @@
         });
       }
 
-      // 4. Rangos y menciones con letras (S al XXL, S a XL, M al 3XL)
+      // Rangos y menciones con letras (S al XXL, S a XL, S-M-L-XL-XXL)
       const letterRangeRegex = /\b(XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL)\s*(?:al|a|-|hasta)\s*(XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL)\b/gi;
       let lm;
       while ((lm = letterRangeRegex.exec(targetText)) !== null) {
@@ -3068,7 +3056,7 @@
         }
       });
 
-      // 5. Si no había línea explícita "Talles:", inferirlos desde las líneas de medidas (ej: TALLE 2, 3, 4, 5 -> M, L, XL, XXL)
+      // Inferir talles desde líneas de medidas cuando no hay línea explícita "Talles:"
       if (!Object.keys(sizesObj).length && measureLines.length) {
         measureLines.forEach(ml => {
           const m = ml.match(/^(?:talle\s*)?([1-9]|XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL|4|6|8|10|12|14|16)\s*[:\-]/i);
@@ -3085,16 +3073,14 @@
         });
       }
 
-      // Fallback si no se detectaron talles explícitos
       if (!Object.keys(sizesObj).length) {
         if (isKidsContext) {
-          ["6", "8", "10", "12", "14", "16"].forEach(k => { sizesObj[k] = true; });
+          ["4", "6", "8", "10", "12", "14", "16"].forEach(k => { sizesObj[k] = true; });
         } else {
           ["S", "M", "L", "XL", "XXL"].forEach(s => { sizesObj[s] = true; });
         }
       }
 
-      // Ordenar las llaves de talles de forma prolija
       const allOrder = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "6XL", "4", "6", "8", "10", "12", "14", "16", "Único"];
       const sortedKeys = Object.keys(sizesObj).sort((a, b) => {
         const ia = allOrder.indexOf(a);
@@ -3135,7 +3121,6 @@
         const low = clean.toLowerCase();
         if (!clean || isMeasureDimensionLine(clean)) continue;
 
-        // Ignorar líneas exclusivas de curva que no mencionan mayor/unidad
         if (low.includes("curva") && !low.includes("mayor") && !low.includes("unidad")) {
           continue;
         }
@@ -3143,7 +3128,6 @@
         const nextClean = (i + 1 < lines.length) ? stripAllEmojis(lines[i + 1]) : "";
         const nextIsPriceOnly = nextClean && !/curva/i.test(nextClean) && /^\$?\s*\d{1,3}(?:[.,]\d{3})+|\$?\s*\d{4,6}$/.test(nextClean);
 
-        // Detectar precio SIN nombre / LISA (mayor/unidad)
         if (/\b(sin\s+nombre|sin\s+dorsal|lisa)\b/i.test(low)) {
           const amt = extractAmount(clean) || (nextIsPriceOnly ? extractAmount(nextClean) : 0);
           if (amt > 0) {
@@ -3152,7 +3136,6 @@
           }
         }
 
-        // Detectar precio CON nombre / CON dorsal (mayor/unidad)
         if (/\b(con\s+nombre|con\s+dorsal|estampad[ao])\b/i.test(low)) {
           const amt = extractAmount(clean) || (nextIsPriceOnly ? extractAmount(nextClean) : 0);
           if (amt > 0) {
@@ -3161,7 +3144,6 @@
           }
         }
 
-        // Detectar precio general por mayor / unidad
         if (/\b(mayor|mayorista|unidad|precio|valor)\b/i.test(low)) {
           const afterKeyword = clean.split(/mayor(?:ista)?|unidad|precio|valor/i).pop() || clean;
           const amt = extractAmount(afterKeyword) || extractAmount(clean) || (nextIsPriceOnly ? extractAmount(nextClean) : 0);
@@ -3171,7 +3153,6 @@
         }
       }
 
-      // Fallback si el proveedor puso el monto suelto sin etiqueta
       if (!lisaSupplierPrice && !namedSupplierPrice && !generalSupplierPrice) {
         for (const raw of lines) {
           const clean = stripAllEmojis(raw);
@@ -3187,8 +3168,6 @@
       const baseSupplier = lisaSupplierPrice || generalSupplierPrice || namedSupplierPrice;
       const finalBasePrice = baseSupplier > 0 ? baseSupplier + addMarkup : 0;
 
-      // Si el mensaje indicó explícitamente precio con nombre y sin nombre, calcular la diferencia exacta;
-      // si solo indicó un precio único, usar defaultDorsalExtra únicamente cuando tenga lista de dorsales opcionales.
       let finalNamedPrice = 0;
       let calculatedDorsalExtra = Number(defaultDorsalExtra || 0);
 
@@ -3219,337 +3198,378 @@
         /^(?:dorsales?|estampados?|jugadores?|nombres?\s+disponibles?|con\s+dorsal)\b/i.test(low) ||
         /(?:pod[eé]s\s+pedirl[ao]\s+con\s+los\s+siguientes\s+nombres|disponible\s+con\s+los\s+siguientes\s+nombres|con\s+nombre\s+y\s+n[uú]mero\s+de|dorsales\s+disponibles)/i.test(low);
 
-      const isStopSectionLine = low =>
+      const isStopLine = low =>
         /^(?:medidas?|talles?|precio|precios|\$|tela|escudo|cuello|bolsillo|cintura|etiqueta|no\s+personalizable|se\s+puede\s+personalizar|publicidad|calidad|env[ií]os?|transferencia)\b/i.test(low);
 
       for (let i = 0; i < lines.length; i++) {
-        const rawLine = lines[i];
-        const clean = stripAllEmojis(rawLine);
+        const raw = cleanSupplierText(lines[i]);
+        const clean = stripAllEmojis(raw);
+        if (!clean) continue;
         const low = clean.toLowerCase();
 
-        if (!clean) continue;
+        if (/solo\s+por\s+pedido|2\s*d[ií]as\s+de\s+anticipaci[oó]n/i.test(low)) {
+          soloPorPedido = true;
+        }
 
         if (isDorsalHeader(low)) {
           inDorsalBlock = true;
-          if (low.includes("solo por pedido") || low.includes("a pedido")) {
-            soloPorPedido = true;
-          }
-          const afterColon = clean.split(/:/).slice(1).join(":");
-          if (afterColon && afterColon.trim() && !/^\$?\s*\d/.test(afterColon.trim())) {
-            const cleanPart = afterColon.replace(/\(?\s*(?:solo\s+por\s+pedido|entrega\s+inmediata|a\s+pedido)\s*\)?/gi, "").trim();
-            cleanPart.split(/,|\/|\|/).forEach(item => {
-              const t = stripAllEmojis(item).replace(/^(?:sin\s+nombre|lisa)$/i, "").trim();
-              if (t && t.length >= 2 && !isPriceOrCurveLine(t) && !isMeasureDimensionLine(t)) {
-                dorsalesNames.push(t);
-              }
-            });
-          }
-          continue;
-        }
-
-        // Detectar líneas individuales con formato de dorsal (ej: "✨ Messi #10", "Messi #10", "Julián Álvarez #9")
-        const looksLikeSingleDorsal =
-          (/^✨/.test(cleanSupplierText(rawLine)) ||
-           (/^[A-Za-zÁÉÍÓÚÑáéíóúñ.\s]{2,28}\s*#\s*\d{1,3}$/.test(clean) && !/\b(?:talle|cintura|largo|axila|sisa|precio|curva)\b/i.test(low)));
-
-        if (looksLikeSingleDorsal && !isMeasureDimensionLine(clean) && !isPriceOrCurveLine(clean)) {
-          inDorsalBlock = true;
-          const cleanDorsal = clean
-            .replace(/\(?\s*(?:solo\s+por\s+pedido|entrega\s+inmediata|a\s+pedido)\s*\)?/gi, "")
-            .trim();
-          if (cleanDorsal && !/^(?:sin\s+nombre|lisa)$/i.test(cleanDorsal)) {
-            dorsalesNames.push(cleanDorsal);
-          }
           continue;
         }
 
         if (inDorsalBlock) {
-          if (isStopSectionLine(low) || isMeasureDimensionLine(clean) || isPriceOrCurveLine(clean)) {
+          if (isStopLine(low) || isMeasureDimensionLine(clean) || isPriceOrCurveLine(clean)) {
             inDorsalBlock = false;
-          } else {
-            const cleanPart = clean.replace(/\(?\s*(?:solo\s+por\s+pedido|entrega\s+inmediata|a\s+pedido)\s*\)?/gi, "").trim();
-            cleanPart.split(/,|\/|\|/).forEach(item => {
-              const t = stripAllEmojis(item).replace(/^(?:sin\s+nombre|lisa)$/i, "").trim();
-              if (t && t.length >= 2 && !isPriceOrCurveLine(t) && !isMeasureDimensionLine(t)) {
-                dorsalesNames.push(t);
-              }
-            });
+            continue;
           }
-        }
-      }
-
-      const uniqueDorsals = Array.from(new Set(dorsalesNames));
-      if (!uniqueDorsals.length) {
-        return { dorsalesArr: [], formattedBlock: "" };
-      }
-
-      // Si hay un único dorsal (es un modelo único con ese jugador/dorsal), no agregamos "Sin nombre"
-      // ni sumamos recargo extra: va directo con precio único de la prenda.
-      if (uniqueDorsals.length === 1) {
-        const singleName = uniqueDorsals[0];
-        return {
-          dorsalesArr: [{ name: singleName, available: true, extraPrice: 0 }],
-          formattedBlock: `📌 Dorsal: ${singleName}`
-        };
-      }
-
-      const dorsalesArr = [
-        { name: "Sin nombre", available: true, extraPrice: 0 },
-        ...uniqueDorsals.map(name => ({
-          name,
-          available: true,
-          extraPrice: Number(dorsalExtra || 0)
-        }))
-      ];
-
-      const header = soloPorPedido
-        ? "📌 DORSALES DISPONIBLES (solo por pedido):"
-        : "📌 DORSALES DISPONIBLES:";
-      const formattedBlock = [header, ...uniqueDorsals.map(d => `✨ ${d}`)].join("\n");
-
-      return { dorsalesArr, formattedBlock };
-    }
-
-    function parseMeasuresFromLines(lines, fullText) {
-      const isKidsContext = /\b(ni[ñn]o|ni[ñn]os|infantil|chicos|kids)\b/i.test(fullText);
-      const measureLines = [];
-      let inMeasureBlock = false;
-
-      for (const rawLine of lines) {
-        const line = stripDecorEmojis(rawLine);
-        const low = line.toLowerCase();
-
-        if (/^medidas?\b/i.test(low)) {
-          inMeasureBlock = true;
-          const afterColon = line.split(/:/).slice(1).join(":").trim();
-          if (afterColon && isMeasureDimensionLine(afterColon)) {
-            measureLines.push(afterColon);
-          }
+          const parts = clean.split(/\s*(?:\||\/|,)\s*/).map(s => stripAllEmojis(s)).filter(Boolean);
+          parts.forEach(p => {
+            if (!/^(?:entrega\s+inmediata|por\s+pedido|solo\s+por\s+pedido)$/i.test(p)) {
+              dorsalesNames.push(p);
+            }
+          });
           continue;
         }
 
-        if (isMeasureDimensionLine(line)) {
-          inMeasureBlock = true;
-          measureLines.push(line);
-        } else if (inMeasureBlock && (!line || isPriceOrCurveLine(line) || /^(dorsales|talles)/i.test(low))) {
-          inMeasureBlock = false;
+        if (/^✨/.test(raw) || (/#\s*\d{1,3}\b/.test(clean) && !/\b(?:talle|cintura|largo|axila|sisa|precio|curva)\b/i.test(low))) {
+          const cleanedDorsal = clean.replace(/\s*\((?:entrega\s+inmediata|por\s+pedido|solo\s+por\s+pedido)\)\s*/gi, "").trim();
+          if (cleanedDorsal && !dorsalesNames.some(d => d.toLowerCase() === cleanedDorsal.toLowerCase())) {
+            dorsalesNames.push(cleanedDorsal);
+          }
         }
       }
 
-      if (!measureLines.length) return "";
+      const hasExplicitSinNombre = dorsalesNames.some(d => /^(?:sin\s+nombre|lisa(?:\s*\(.*\))?)$/i.test(d));
+      const normalizedNames = dorsalesNames.map(d => (/^lisa(?:\s*\(.*\))?$/i.test(d) ? "Sin nombre" : d));
 
-      let detectedHeaderType = "";
-
-      const formattedRows = measureLines.map(ml => {
-        let sizePrefix = "";
-        let body = ml;
-
-        // Extraer prefijo de talle y convertir números 1..9 a LETRAS (S, M, L, XL, XXL...) cuando es adulto
-        const prefixMatch = body.match(/^(?:talle\s*)?([1-9]|XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL|4|6|8|10|12|14|16)\s*[:\-]\s*(.+)$/i);
-        if (prefixMatch) {
-          const rawSize = prefixMatch[1].toUpperCase();
-          body = prefixMatch[2].trim();
-          if (!isKidsContext && TALLE_NUM_TO_LETTER[rawSize]) {
-            sizePrefix = `${TALLE_NUM_TO_LETTER[rawSize]}: `;
-          } else {
-            sizePrefix = `${rawSize}: `;
-          }
+      const uniqueNames = [];
+      normalizedNames.forEach(n => {
+        if (!uniqueNames.some(u => u.toLowerCase() === n.toLowerCase())) {
+          uniqueNames.push(n);
         }
-
-        // Caso especial: medidas etiquetadas con cintura reposo, cintura estirada y largo
-        const reposoM = body.match(/cintura\s*reposo\s*(\d+(?:[.,]\d+)?)/i) || body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*cintura\s*reposo/i);
-        const estiradaM = body.match(/cintura\s*estirada\s*(\d+(?:[.,]\d+)?)/i) || body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*cintura\s*estirada/i);
-        // Caso: "50 cm de axila a axila / 72 cm espalda largo" o "52 cm de axila a axila 74 cm de espalda de largo" -> "50 cm x 72 cm"
-        const axilaLargoM = body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(?:de\s*)?(?:axila\s*(?:a\s*axila)?|sisa|t[oó]rax|torax|ancho)[\s\/\-x,]*(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(?:de\s*)?(?:espalda|largo)/i);
-        if (axilaLargoM) {
-          return `📏 ${sizePrefix}${axilaLargoM[1]} cm x ${axilaLargoM[2]} cm`;
-        }
-
-        // Caso general de dos o tres números de medida con texto descriptivo intermedio (ej: "52 cm ... 74 cm ...")
-        const twoOrThreeNums = body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\D+?(\d+(?:[.,]\d+)?)\s*(?:cm)?(?:\D+?(\d+(?:[.,]\d+)?)\s*(?:cm)?)?/i);
-        if (twoOrThreeNums && !/\b(?:cintura\s*reposo|cintura\s*estirada)\b/i.test(body)) {
-          const [, a, b, c] = twoOrThreeNums;
-          return `📏 ${sizePrefix}${c ? `${a} cm x ${b} cm x ${c} cm` : `${a} cm x ${b} cm`}`;
-        }
-
-        // Normalizar formato "51x72" o "51 x 72" a "51 cm x 72 cm"
-        body = body
-          .replace(/\.+$/, "")
-          .replace(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*x\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?(?:\s*x\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?)?/gi, (_, a, b, c) => {
-            return c ? `${a} cm x ${b} cm x ${c} cm` : `${a} cm x ${b} cm`;
-          })
-          .replace(/\bCM\b/g, "cm");
-
-        return `📏 ${sizePrefix}${body}`;
       });
 
-      const isBottom = /\b(short|pantal[oó]n|bermuda|calza)\b/i.test(fullText);
-      const is3Dim = formattedRows.some(r => (r.match(/cm/g) || []).length >= 3);
-      let header = "📌 MEDIDAS (ancho de tórax x largo de espalda):";
-      if (detectedHeaderType === "bottom3" || (isBottom && is3Dim)) {
-        header = "📌 MEDIDAS (ancho cintura reposo x ancho cintura estirada x largo total):";
-      } else if (isBottom) {
-        header = "📌 MEDIDAS (ancho cintura x largo total):";
-      } else if (is3Dim) {
-        header = "📌 MEDIDAS (ancho de tórax x largo de espalda x largo manga):";
-      }
+      const dorsalObjects = uniqueNames.map(name => {
+        const isSinNombre = /^sin\s+nombre$/i.test(name);
+        return {
+          name,
+          available: true,
+          extraPrice: isSinNombre ? 0 : Number(dorsalExtra || 0)
+        };
+      });
 
-      return [header, ...formattedRows].join("\n");
+      return {
+        dorsalObjects,
+        hasExplicitSinNombre,
+        soloPorPedido
+      };
     }
 
-    function detectBestTitleLineIndex(cleanedLines) {
-      // 1. Buscar una línea con palabra clave de prenda que no sea ni encabezado promo, ni característica de tela/detalle, ni precio
-      for (let i = 0; i < Math.min(cleanedLines.length, 8); i++) {
-        const stripped = stripAllEmojis(cleanedLines[i]);
-        if (!stripped || PROMO_HEADER_REGEX.test(stripped) || isPriceOrCurveLine(stripped) || isMeasureDimensionLine(stripped)) {
+    function parseMeasuresFromLines(lines, isKidsContext) {
+      const measureRows = [];
+      const orderMap = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "6XL", "4", "6", "8", "10", "12", "14", "16", "Único"];
+      let headerLabel = isKidsContext
+        ? "MEDIDAS (ancho de tórax x largo de espalda)"
+        : "MEDIDAS (axila x largo)";
+
+      for (const raw of lines) {
+        const clean = stripAllEmojis(raw);
+        if (!clean) continue;
+        if (/^medidas?\b/i.test(clean)) {
+          const mParen = clean.match(/\(([^)]+)\)/);
+          if (mParen && mParen[1].trim()) {
+            headerLabel = `MEDIDAS (${mParen[1].trim()})`;
+          }
           continue;
         }
-        if (MATERIAL_START_REGEX.test(stripped)) continue;
-        if (GARMENT_KEYWORDS_REGEX.test(stripped)) {
-          return i;
+        if (!isMeasureDimensionLine(clean)) continue;
+
+        const mSize = clean.match(/^(?:talle\s*)?([1-9]|XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL|4|6|8|10|12|14|16)\s*[:\-]\s*(.+)$/i);
+        let sizeLabel = "";
+        let rest = clean;
+
+        if (mSize) {
+          const tok = mSize[1].toUpperCase();
+          sizeLabel = (!isKidsContext && TALLE_NUM_TO_LETTER[tok]) ? TALLE_NUM_TO_LETTER[tok] : tok;
+          rest = mSize[2].trim();
+        }
+
+        const nums = Array.from(rest.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:cm)?/gi)).map(m => m[1].replace(",", "."));
+        let formattedDims = rest;
+        if (nums.length >= 2) {
+          formattedDims = nums.slice(0, 3).map(n => `${n} cm`).join(" x ");
+        }
+
+        const rowText = sizeLabel ? `📏 ${sizeLabel}: ${formattedDims}` : `📏 ${formattedDims}`;
+        if (!measureRows.some(r => r.text === rowText)) {
+          measureRows.push({ sizeLabel, text: rowText });
         }
       }
 
-      // 2. Fallback: primera línea válida que no sea promo, ni precio, ni medida, ni descripción de tela
-      for (let i = 0; i < cleanedLines.length; i++) {
-        const stripped = stripAllEmojis(cleanedLines[i]);
-        if (stripped && !PROMO_HEADER_REGEX.test(stripped) && !isPriceOrCurveLine(stripped) && !isMeasureDimensionLine(stripped) && !MATERIAL_START_REGEX.test(stripped)) {
-          return i;
-        }
-      }
+      if (!measureRows.length) return "";
 
-      return 0;
+      measureRows.sort((a, b) => {
+        const ia = orderMap.indexOf(a.sizeLabel);
+        const ib = orderMap.indexOf(b.sizeLabel);
+        return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+      });
+
+      return `📌 ${headerLabel}:\n${measureRows.map(r => r.text).join("\n")}`;
     }
 
     function parseSingleProductBlock(blockText, markup, defaultDorsalExtra) {
-      const rawLines = blockText
-        .split(/\r?\n/)
-        .map(l => cleanSupplierText(l))
-        .filter(Boolean);
-
+      const rawLines = blockText.split(/\r?\n/).map(l => cleanSupplierText(l)).filter(Boolean);
       if (!rawLines.length) return null;
 
-      const titleLineIdx = detectBestTitleLineIndex(rawLines);
-      const title = normalizeProductTitle(rawLines[titleLineIdx]);
-
-      const fullText = rawLines.join("\n");
-
-      // Regla 6: Producto especial Guiso de lentejas
-      if (/guiso\s+de\s+lentejas/i.test(title)) {
+      const joinedLower = rawLines.join(" ").toLowerCase();
+      if (/guiso\s+de\s+lentejas/i.test(joinedLower)) {
         return {
           name: "GUISO DE LENTEJAS",
           price: 8000,
-          namedPrice: 0,
-          categories: [state.categories[0] || "Accesorios"],
+          namedPrice: 8000,
+          categories: [state.categories[0] || "Camisetas"],
           sizes: { "Único": true },
           dorsales: [],
-          description: ""
+          description: "$8.000"
         };
       }
 
-      const priceInfo = parsePricesFromLines(rawLines, markup, defaultDorsalExtra);
-      const { sizesObj, summaryText } = parseSizesFromText(rawLines, fullText);
-      const { dorsalesArr, formattedBlock: dorsalesBlock } = parseDorsalesFromLines(rawLines, priceInfo.dorsalExtra);
+      // Detectar título principal evitando encabezados promocionales y líneas de tela/precio
+      let titleLineIdx = -1;
+      for (let i = 0; i < rawLines.length; i++) {
+        const candidate = stripAllEmojis(rawLines[i]).replace(/\*+/g, "").trim();
+        if (!candidate) continue;
+        if (PROMO_HEADER_REGEX.test(candidate)) continue;
+        if (MATERIAL_START_REGEX.test(candidate)) continue;
+        if (isMeasureDimensionLine(candidate) || isPriceOrCurveLine(candidate)) continue;
+        if (/^(?:talles?|medidas?|dorsales?|estampados?|jugadores?|nombres?\s+disponibles?|con\s+dorsal|precio|precios|curva)\b/i.test(candidate)) continue;
+        titleLineIdx = i;
+        break;
+      }
 
-      // Si el producto tiene un único dorsal (ej: Maradona #10) o ya viene especificado en el título,
-      // el precio de la prenda es el precio base único sin recargo adicional de dorsal.
-      const isSingleDorsalProduct = dorsalesArr.length === 1;
-      const effectiveBasePrice = priceInfo.basePrice;
-      const effectiveNamedPrice = isSingleDorsalProduct ? priceInfo.basePrice : priceInfo.namedPrice;
-      const effectiveDorsalesArr = isSingleDorsalProduct
-        ? dorsalesArr.map(d => ({ ...d, extraPrice: 0 }))
-        : dorsalesArr;
+      if (titleLineIdx === -1) {
+        titleLineIdx = 0;
+      }
 
-      const measuresBlock = parseMeasuresFromLines(rawLines, fullText);
-      const categories = inferCategoriesFromText(title, fullText);
+      const rawTitle = rawLines[titleLineIdx];
+      let title = normalizeProductTitle(rawTitle);
+      if (!title) {
+        title = "PRODUCTO SIN NOMBRE";
+      }
 
-      // Extraer características limpias (SIN título, SIN emoticones rotos/duplicados, SIN precios ni curva)
-      const featureBullets = [];
-      let hasPersonalizableInfo = false;
-      let inSkipSection = false;
+      const fullCleanText = rawLines.map(l => stripAllEmojis(l)).join("\n");
+      const isKidsContext = /\b(ni[ñn]o|ni[ñn]os|infantil|chicos|kids)\b/i.test(fullCleanText);
+      const categories = inferCategoriesFromText(title, fullCleanText);
+      const { sizesObj, summaryText } = parseSizesFromText(rawLines, fullCleanText);
+
+      const dorsalInfo = parseDorsalesFromLines(rawLines, defaultDorsalExtra);
+      const rawDorsals = dorsalInfo.dorsalObjects;
+
+      // Detectar si el producto ya viene definido con un único jugador/dorsal (ej: MARADONA #10)
+      const nonSinNombreDorsals = rawDorsals.filter(d => !/^sin\s+nombre$/i.test(d.name));
+      const titleHasSinglePlayer = /\(\s*[A-Za-zÁÉÍÓÚÑáéíóúñ.\s]{2,25}\s*#?\s*\d{1,3}\s*\)/i.test(title) ||
+        /\b[A-ZÁÉÍÓÚÑ]{3,20}\s+#\s*\d{1,3}\b/.test(title);
+      const isSingleDorsalProduct =
+        !dorsalInfo.hasExplicitSinNombre &&
+        nonSinNombreDorsals.length === 1 &&
+        (titleHasSinglePlayer || !/pod[eé]s\s+pedirl[ao]|dorsales\s+disponibles|con\s+nombre/i.test(fullCleanText));
+
+      let effectiveDorsalesArr = [];
+      if (isSingleDorsalProduct) {
+        effectiveDorsalesArr = [{
+          name: nonSinNombreDorsals[0].name,
+          available: true,
+          extraPrice: 0
+        }];
+      } else if (rawDorsals.length > 0) {
+        const hasSinNombre = rawDorsals.some(d => /^sin\s+nombre$/i.test(d.name));
+        effectiveDorsalesArr = hasSinNombre
+          ? rawDorsals
+          : [{ name: "Sin nombre", available: true, extraPrice: 0 }, ...rawDorsals];
+      }
+
+      const prices = parsePricesFromLines(rawLines, markup, isSingleDorsalProduct ? 0 : defaultDorsalExtra);
+      const effectiveBasePrice = prices.basePrice;
+      const effectiveNamedPrice = isSingleDorsalProduct
+        ? effectiveBasePrice
+        : (prices.namedPrice || effectiveBasePrice);
+
+      if (!isSingleDorsalProduct && effectiveDorsalesArr.length > 1) {
+        const computedExtra = Math.max(0, effectiveNamedPrice - effectiveBasePrice) || Number(defaultDorsalExtra || 0);
+        effectiveDorsalesArr = effectiveDorsalesArr.map(d => (
+          /^sin\s+nombre$/i.test(d.name)
+            ? { ...d, extraPrice: 0 }
+            : { ...d, extraPrice: computedExtra }
+        ));
+      }
+
+      const measuresBlock = parseMeasuresFromLines(rawLines, isKidsContext);
+
+      let dorsalesBlock = "";
+      if (effectiveDorsalesArr.length > 0) {
+        const dLines = effectiveDorsalesArr.map(d => `✨ ${d.name}`);
+        dorsalesBlock = `📌 DORSALES DISPONIBLES:\n${dLines.join("\n")}`;
+      }
 
       const isDorsalHeader = low =>
         /^(?:dorsales?|estampados?|jugadores?|nombres?\s+disponibles?|con\s+dorsal)\b/i.test(low) ||
         /(?:pod[eé]s\s+pedirl[ao]\s+con\s+los\s+siguientes\s+nombres|disponible\s+con\s+los\s+siguientes\s+nombres|con\s+nombre\s+y\s+n[uú]mero\s+de|dorsales\s+disponibles)/i.test(low);
 
+      const isStopSectionLine = low =>
+        /^(?:medidas?|talles?|precio|precios|\$|tela|escudo|cuello|bolsillo|cintura|etiqueta|no\s+personalizable|se\s+puede\s+personalizar|publicidad|calidad|env[ií]os?|transferencia)\b/i.test(low);
+
+      const featureBullets = [];
+      let hasPersonalizableInfo = false;
+      let skippingDorsals = false;
+
       for (let i = 0; i < rawLines.length; i++) {
         if (i === titleLineIdx) continue;
-
-        const clean = stripAllEmojis(rawLines[i]).replace(/\*+/g, "").trim();
+        const clean = stripAllEmojis(rawLines[i]);
         const low = clean.toLowerCase();
-
         if (!clean) continue;
-        if (PROMO_HEADER_REGEX.test(clean)) continue;
 
-        const isSingleDorsalItem =
-          /^✨/.test(rawLines[i]) ||
-          (/^[A-Za-zÁÉÍÓÚÑáéíóúñ.\s]{2,28}\s*#\s*\d{1,3}$/.test(clean) && !/\b(?:talle|cintura|largo|axila|sisa|precio|curva)\b/i.test(low));
-
-        if (isDorsalHeader(low) || /^medidas?\b/i.test(low) || isSingleDorsalItem) {
-          inSkipSection = isDorsalHeader(low) || /^medidas?\b/i.test(low);
+        if (isMeasureDimensionLine(clean) || /^medidas?\b/i.test(low)) {
+          skippingDorsals = false;
           continue;
         }
-        if (inSkipSection) {
-          if (isMeasureDimensionLine(clean) || (!low.includes(":") && clean.split(" ").length <= 5 && !/tela|escudo|cuello|bolsillo|cintura|etiqueta|personalizable|color|anticipaci|ruedo|cord[oó]n|publicidad/i.test(low))) {
-            continue;
+
+        if (isPriceOrCurveLine(clean)) {
+          skippingDorsals = false;
+          continue;
+        }
+
+        if (isDorsalHeader(low)) {
+          skippingDorsals = true;
+          continue;
+        }
+
+        if (skippingDorsals) {
+          if (isStopSectionLine(low)) {
+            skippingDorsals = false;
           } else {
-            inSkipSection = false;
+            continue;
           }
         }
 
-        // Excluir cualquier línea de precio, curva, talles o medidas
-        if (isPriceOrCurveLine(clean)) continue;
-        if (/^talles?\b/i.test(low)) continue;
-        if (isMeasureDimensionLine(clean)) continue;
-        if (/no\s+(?:incluye|viene|hay)\s+talle/i.test(low)) continue;
+        if (/^(?:talles?|talle)\b/i.test(low) && !isMeasureDimensionLine(clean)) {
+          continue;
+        }
 
-        if (/personalizable/i.test(low)) {
+        if (/\b(?:no\s+personalizable|se\s+puede\s+personalizar)\b/i.test(low)) {
           hasPersonalizableInfo = true;
         }
 
         featureBullets.push(`📌 ${clean}`);
       }
 
-      if (!hasPersonalizableInfo && /no\s+personalizable/i.test(fullText)) {
-        featureBullets.push("📌 No personalizable");
+      if (!hasPersonalizableInfo && !isSingleDorsalProduct && effectiveDorsalesArr.length > 0) {
+        featureBullets.push("📌 Se puede personalizar");
       }
 
-      const descSections = [
-        `📌 Talles: ${summaryText}`,
-        ...featureBullets
-      ];
-
+      const descriptionSections = [];
+      if (summaryText) {
+        descriptionSections.push(`📌 Talles: ${summaryText}`);
+      }
+      if (featureBullets.length) {
+        descriptionSections.push(featureBullets.join("\n"));
+      }
       if (dorsalesBlock) {
-        descSections.push("", dorsalesBlock);
+        descriptionSections.push(dorsalesBlock);
       }
       if (measuresBlock) {
-        descSections.push("", measuresBlock);
+        descriptionSections.push(measuresBlock);
       }
 
       return {
-        name: title,
+        name: title || "PRODUCTO SIN NOMBRE",
         price: effectiveBasePrice,
-        namedPrice: effectiveDorsalesArr.length > 1 ? effectiveNamedPrice : 0,
-        dorsalExtra: effectiveDorsalesArr.length > 1 ? priceInfo.dorsalExtra : 0,
+        namedPrice: effectiveNamedPrice,
         categories,
         sizes: sizesObj,
         dorsales: effectiveDorsalesArr,
-        description: descSections.join("\n")
+        description: descriptionSections.join("\n\n").trim()
       };
+    }
+
+    function splitTextIntoProductBlocks(rawText) {
+      const explicitSplit = rawText.split(/\n\s*(?:-{3,}|={3,}|\*{3,})\s*\n/);
+      if (explicitSplit.length > 1) {
+        return explicitSplit.map(b => b.trim()).filter(Boolean);
+      }
+
+      const lines = rawText.split(/\r?\n/);
+      const blocks = [];
+      let current = [];
+      let blankRun = 0;
+
+      const isNumberedTitleStart = cleanLine => {
+        const stripped = stripAllEmojis(cleanLine).replace(/\*+/g, "").trim();
+        if (!/^\d{1,3}\s*[\.\)\-:]\s+/.test(stripped)) return false;
+        const rest = stripped.replace(/^\d{1,3}\s*[\.\)\-:]\s+/, "").trim();
+        if (!rest || isMeasureDimensionLine(rest) || isPriceOrCurveLine(rest)) return false;
+        return GARMENT_KEYWORDS_REGEX.test(rest) || rest.length >= 4;
+      };
+
+      const isStandaloneGarmentTitleStart = (cleanLine, prevLine) => {
+        const stripped = stripAllEmojis(cleanLine).replace(/\*+/g, "").trim();
+        if (!stripped || stripped.length > 85) return false;
+        if (PROMO_HEADER_REGEX.test(stripped) || MATERIAL_START_REGEX.test(stripped)) return false;
+        if (isMeasureDimensionLine(stripped) || isPriceOrCurveLine(stripped)) return false;
+        if (/^(?:talles?|medidas?|dorsales?|estampados?|jugadores?|nombres?\s+disponibles?|con\s+dorsal|precio|precios|curva)\b/i.test(stripped)) return false;
+        if (!GARMENT_KEYWORDS_REGEX.test(stripped)) return false;
+
+        const prevClean = stripAllEmojis(prevLine || "").trim();
+        const prevLooksLikeEndOfProduct =
+          !prevClean ||
+          blankRun >= 1 ||
+          isPriceOrCurveLine(prevClean) ||
+          isMeasureDimensionLine(prevClean) ||
+          /^✨/.test(cleanSupplierText(prevLine || "")) ||
+          (/^[A-Za-zÁÉÍÓÚÑáéíóúñ.\s]{2,28}\s*#\s*\d{1,3}$/.test(prevClean) && !/\b(?:talle|cintura|largo|axila|sisa|precio|curva)\b/i.test(prevClean));
+
+        return prevLooksLikeEndOfProduct;
+      };
+
+      for (let i = 0; i < lines.length; i++) {
+        const rawLine = lines[i];
+        const clean = cleanSupplierText(rawLine);
+        if (!clean) {
+          blankRun++;
+          if (current.length) current.push("");
+          continue;
+        }
+
+        const prevLine = i > 0 ? lines[i - 1] : "";
+        const startsNewProduct =
+          current.length > 0 &&
+          (isNumberedTitleStart(clean) || isStandaloneGarmentTitleStart(clean, prevLine));
+
+        if (startsNewProduct) {
+          const joined = current.join("\n").trim();
+          if (joined) blocks.push(joined);
+          current = [rawLine];
+          blankRun = 0;
+        } else {
+          current.push(rawLine);
+          blankRun = 0;
+        }
+      }
+
+      if (current.length) {
+        const joined = current.join("\n").trim();
+        if (joined) blocks.push(joined);
+      }
+
+      return blocks;
     }
 
     function runCamiroImporter() {
       const raw = (state.importerRawText || "").trim();
       if (!raw) {
-        showToast("Pegá primero la información del producto");
+        showToast("Pegá primero la información de los productos");
         return;
       }
 
-      // Solo dividir en múltiples productos si el usuario pone explícitamente "---", "===" o "***"
-      const blocks = raw
-        .split(/\n\s*(?:-{3,}|={3,}|\*{3,})\s*\n/)
-        .map(b => b.trim())
-        .filter(Boolean);
+      const blocks = splitTextIntoProductBlocks(raw);
 
       const parsed = blocks
         .map(b => parseSingleProductBlock(b, state.importerMarkup, state.importerDorsalExtra))
@@ -3644,7 +3664,7 @@
         <div style="background:var(--surface); border:1.5px solid #000; border-radius:12px; padding:16px; margin-bottom:18px;">
           <h4 style="font-size:15px; font-weight:900; margin-bottom:4px;">⚡ CARGAR PRODUCTOS DESDE TEXTO (FORMATO CAMIROSTORE)</h4>
           <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
-            Pegá el texto del proveedor. Se calcula automáticamente el <strong>precio mayor + $${Number(state.importerMarkup).toLocaleString("es-AR")}</strong>, los <strong>dorsales (+$${Number(state.importerDorsalExtra).toLocaleString("es-AR")} c/u, Lisa $0)</strong>, talles, medidas y categorías. Si pegás varios productos, separalos con <strong>---</strong>.
+            Pegá el texto con uno o varios productos (por ejemplo 10 prendas). Se separan automáticamente cada uno por separado, se quitan los números de lista del título, y se calculan el <strong>precio mayor + $${Number(state.importerMarkup).toLocaleString("es-AR")}</strong>, los <strong>dorsales (+$${Number(state.importerDorsalExtra).toLocaleString("es-AR")} c/u, Lisa $0)</strong>, talles, medidas y categorías.
           </p>
 
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">

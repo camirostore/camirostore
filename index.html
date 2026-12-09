@@ -1601,6 +1601,7 @@
       </div>
       <div class="admin-tabs">
         <button class="admin-tab active" data-tab="products" onclick="switchAdminTab('products', this)">Productos</button>
+        <button class="admin-tab" data-tab="importer" onclick="switchAdminTab('importer', this)">⚡ Cargar desde Texto</button>
         <button class="admin-tab" data-tab="categories" onclick="switchAdminTab('categories', this)">Categorías</button>
         <button class="admin-tab" data-tab="settings" onclick="switchAdminTab('settings', this)">Envíos, Mayorista y Pago</button>
         <button class="admin-tab" data-tab="orders" onclick="switchAdminTab('orders', this)">Pedidos y Despachos</button>
@@ -1719,7 +1720,7 @@
       searchQuery: "",
       cpInput: "",
       cpChecked: false,
-      zoneType: "interior", // "caba" | "gba_cercano" | "interior"
+      zoneType: "interior",
       selectedShipping: null,
       customer: {
         name: "",
@@ -1740,7 +1741,37 @@
       draftDorsales: [],
       confirmDeleteProdId: null,
       confirmDeleteCatIdx: null,
-      confirmDeleteOrderIdx: null
+      confirmDeleteOrderIdx: null,
+      adminProdSearch: "",
+      adminProdCatFilter: "Todos",
+      importerRawText: "",
+      importerMarkup: 12000,
+      importerDorsalExtra: 2000,
+      importerParsedItems: [],
+      bulkSelectedIds: [],
+      bulkEditOpen: false,
+      confirmBulkDelete: false,
+      bulkEdit: {
+        nameMode: "none",
+        nameVal1: "",
+        nameVal2: "",
+        catMode: "none",
+        cats: [],
+        priceMode: "none",
+        priceVal: "",
+        oldPriceMode: "none",
+        oldPriceVal: "",
+        badgeMode: "none",
+        sizeMode: "none",
+        sizes: {},
+        dorsalMode: "none",
+        dorsalName: "",
+        dorsalExtra: "0",
+        dorsalAvail: true,
+        dorsalList: [],
+        descMode: "none",
+        descVal: ""
+      }
     };
 
     function escapeAttr(str) {
@@ -1750,6 +1781,16 @@
         .replace(/'/g, "&#39;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
+    }
+
+    function getProductCategories(prod) {
+      if (Array.isArray(prod.categories) && prod.categories.length) {
+        return prod.categories.filter(Boolean);
+      }
+      if (prod.category) {
+        return [prod.category];
+      }
+      return ["Indumentaria"];
     }
 
     function getFirebaseUrl() {
@@ -1769,20 +1810,71 @@
       setTimeout(() => el.classList.remove("show"), 2600);
     }
 
-    function applyBrandLogos() {
+    function getWholesaleDiscountPerUnit(totalQty) {
+      const s = state.settings;
+      if (totalQty >= 18) return Number(s.off18 || 3000);
+      if (totalQty >= 12) return Number(s.off12 || 2000);
+      if (totalQty >= 6) return Number(s.off6 || 1000);
+      return 0;
+    }
+
+    function renderBrandLogos() {
       const custom = state.settings.customLogo;
-      const markup = custom
-        ? `<img src="${custom}" alt="CAMIROSTORE" />`
+      const html = custom
+        ? `<img src="${custom}" alt="CAMIROSTORE." />`
         : CAMIRO_LOGO_SVG;
-      document.getElementById("headerLogoWrap").innerHTML = markup;
-      document.getElementById("heroLogoWrap").innerHTML = markup;
+      document.getElementById("headerLogoWrap").innerHTML = html;
+      document.getElementById("heroLogoWrap").innerHTML = html;
+    }
+
+    function renderWholesaleBanner() {
+      const s = state.settings;
+      const totalQty = state.cart.reduce((acc, item) => acc + item.qty, 0);
+      const activeOff = getWholesaleDiscountPerUnit(totalQty);
+
+      const statusEl = document.getElementById("wholesaleLiveStatus");
+      if (totalQty >= 18) {
+        statusEl.textContent = `¡Tope mayorista activo! ${formatARS(activeOff)} OFF c/u (${totalQty} prendas)`;
+      } else if (totalQty >= 12) {
+        statusEl.textContent = `${formatARS(activeOff)} OFF c/u activo · Sumá ${18 - totalQty} más para ${formatARS(s.off18)} OFF`;
+      } else if (totalQty >= 6) {
+        statusEl.textContent = `${formatARS(activeOff)} OFF c/u activo · Sumá ${12 - totalQty} más para ${formatARS(s.off12)} OFF`;
+      } else if (totalQty > 0) {
+        statusEl.textContent = `Tenés ${totalQty} en carrito · Faltan ${6 - totalQty} para ${formatARS(s.off6)} OFF c/u`;
+      } else {
+        statusEl.textContent = `Sumá 6 prendas para activar descuento`;
+      }
+
+      document.getElementById("wholesaleTiersGrid").innerHTML = `
+        <div class="tier-card ${totalQty >= 6 && totalQty < 12 ? 'reached' : ''}">
+          <div>
+            <div class="tier-qty">+6 Prendas</div>
+            <div class="tier-sub">Combinando modelos y talles</div>
+          </div>
+          <div class="tier-off">${formatARS(s.off6)} OFF c/u</div>
+        </div>
+        <div class="tier-card ${totalQty >= 12 && totalQty < 18 ? 'reached' : ''}">
+          <div>
+            <div class="tier-qty">+12 Prendas</div>
+            <div class="tier-sub">Ideal revendedores y equipos</div>
+          </div>
+          <div class="tier-off">${formatARS(s.off12)} OFF c/u</div>
+        </div>
+        <div class="tier-card ${totalQty >= 18 ? 'reached' : ''}">
+          <div>
+            <div class="tier-qty">+18 Prendas</div>
+            <div class="tier-sub">Precio mayorista tope</div>
+          </div>
+          <div class="tier-off">${formatARS(s.off18)} OFF c/u</div>
+        </div>
+      `;
     }
 
     // =========================================================================
-    // SINCRONIZACIÓN DE DATOS (FIREBASE REALTIME DB + RESPALDO LOCAL)
+    // SINCRONIZACIÓN CON FIREBASE REALTIME DATABASE + RESPALDO LOCAL
     // =========================================================================
     async function loadStoreData() {
-      applyBrandLogos();
+      renderBrandLogos();
       const fbUrl = getFirebaseUrl();
       const indicator = document.getElementById("syncIndicator");
 
@@ -1795,19 +1887,21 @@
             if (data) {
               state.settings = { ...DEFAULT_SETTINGS, ...(data.settings || {}) };
               state.products = data.products ? Object.values(data.products) : [];
-              state.categories = Array.isArray(data.categories) && data.categories.length
-                ? data.categories
-                : [...DEFAULT_CATEGORIES];
-              state.orders = data.orders
-                ? Object.values(data.orders).sort((a, b) => b.createdAt - a.createdAt)
-                : [];
+              state.orders = data.orders ? Object.values(data.orders).sort((a, b) => b.createdAt - a.createdAt) : [];
+              if (Array.isArray(data.categories) && data.categories.length) {
+                state.categories = data.categories;
+              } else {
+                const inferred = new Set(DEFAULT_CATEGORIES);
+                state.products.forEach(p => getProductCategories(p).forEach(c => inferred.add(c)));
+                state.categories = Array.from(inferred);
+              }
               saveLocalCache();
               indicator.textContent = "Catálogo en vivo";
             } else {
               state.products = SAMPLE_PRODUCTS;
               state.categories = [...DEFAULT_CATEGORIES];
               await saveStoreToCloud();
-              indicator.textContent = "Tienda inicializada";
+              indicator.textContent = "Base conectada";
             }
           }
         } catch (err) {
@@ -1820,24 +1914,22 @@
         indicator.textContent = "Modo local";
       }
 
-      applyBrandLogos();
+      renderBrandLogos();
       const waHref = `https://wa.me/${state.settings.whatsapp}`;
       document.getElementById("footerWaLink").href = waHref;
       document.getElementById("floatWaLink").href = waHref;
+
+      renderWholesaleBanner();
       renderCategories();
       renderCatalog();
       updateCartBadge();
     }
 
     function saveLocalCache() {
-      try {
-        localStorage.setItem("camiro_cache_products", JSON.stringify(state.products));
-        localStorage.setItem("camiro_cache_categories", JSON.stringify(state.categories));
-        localStorage.setItem("camiro_cache_settings", JSON.stringify(state.settings));
-        localStorage.setItem("camiro_cache_orders", JSON.stringify(state.orders));
-      } catch (e) {
-        console.warn("Cache local llena:", e);
-      }
+      localStorage.setItem("camiro_cache_products", JSON.stringify(state.products));
+      localStorage.setItem("camiro_cache_categories", JSON.stringify(state.categories));
+      localStorage.setItem("camiro_cache_settings", JSON.stringify(state.settings));
+      localStorage.setItem("camiro_cache_orders", JSON.stringify(state.orders));
     }
 
     function loadFromLocalCache() {
@@ -1881,83 +1973,11 @@
     }
 
     // =========================================================================
-    // CÁLCULO MAYORISTA AUTOMÁTICO (+6, +12, +18 PRENDAS)
+    // CATEGORÍAS Y CATÁLOGO
     // =========================================================================
-    function getTotalCartUnits() {
-      return state.cart.reduce((acc, item) => acc + Number(item.qty || 0), 0);
-    }
-
-    function getWholesaleUnitDiscount(totalUnits) {
-      const s = state.settings;
-      if (totalUnits >= 18) return Number(s.off18 || 3000);
-      if (totalUnits >= 12) return Number(s.off12 || 2000);
-      if (totalUnits >= 6) return Number(s.off6 || 1000);
-      return 0;
-    }
-
-    function renderWholesaleBanner() {
-      const units = getTotalCartUnits();
-      const s = state.settings;
-      const off6 = Number(s.off6 || 1000);
-      const off12 = Number(s.off12 || 2000);
-      const off18 = Number(s.off18 || 3000);
-
-      const statusEl = document.getElementById("wholesaleLiveStatus");
-      if (units >= 18) {
-        statusEl.textContent = `¡TOPE MAYORISTA ACTIVO! ${formatARS(off18)} OFF por prenda (${units} prendas)`;
-      } else if (units >= 12) {
-        statusEl.textContent = `Activo: ${formatARS(off12)} OFF c/u · Sumá ${18 - units} más para ${formatARS(off18)} OFF c/u`;
-      } else if (units >= 6) {
-        statusEl.textContent = `Activo: ${formatARS(off6)} OFF c/u · Sumá ${12 - units} más para ${formatARS(off12)} OFF c/u`;
-      } else {
-        const missing = 6 - units;
-        statusEl.textContent = units === 0
-          ? `Sumá 6 prendas para activar ${formatARS(off6)} OFF c/u`
-          : `Tenés ${units} ${units === 1 ? 'prenda' : 'prendas'} · Faltan ${missing} para ${formatARS(off6)} OFF c/u`;
-      }
-
-      document.getElementById("wholesaleTiersGrid").innerHTML = `
-        <div class="tier-card ${units >= 6 && units < 12 ? 'reached' : ''}">
-          <div>
-            <div class="tier-qty">+6 Prendas</div>
-            <div class="tier-sub">Combinables entre modelos</div>
-          </div>
-          <div class="tier-off">-${formatARS(off6)} c/u</div>
-        </div>
-        <div class="tier-card ${units >= 12 && units < 18 ? 'reached' : ''}">
-          <div>
-            <div class="tier-qty">+12 Prendas</div>
-            <div class="tier-sub">Mayorista intermedio</div>
-          </div>
-          <div class="tier-off">-${formatARS(off12)} c/u</div>
-        </div>
-        <div class="tier-card ${units >= 18 ? 'reached' : ''}">
-          <div>
-            <div class="tier-qty">+18 Prendas</div>
-            <div class="tier-sub">Precio mayorista tope</div>
-          </div>
-          <div class="tier-off">-${formatARS(off18)} c/u</div>
-        </div>
-      `;
-    }
-
-    // =========================================================================
-    // CATÁLOGO Y FILTROS (SOPORTE MÚLTIPLES CATEGORÍAS POR PRODUCTO)
-    // =========================================================================
-    function getProductCategories(p) {
-      if (Array.isArray(p.categories) && p.categories.length) return p.categories;
-      if (p.category && typeof p.category === "string") return [p.category];
-      return ["Indumentaria"];
-    }
-
     function renderCategories() {
       const bar = document.getElementById("categoryBar");
       const allCats = ["Todos", ...state.categories];
-      state.products.forEach(p => {
-        getProductCategories(p).forEach(cat => {
-          if (cat && !allCats.includes(cat)) allCats.push(cat);
-        });
-      });
 
       bar.innerHTML = allCats.map(cat => `
         <button class="cat-pill ${state.selectedCategory === cat ? 'active' : ''}" data-cat="${escapeAttr(cat)}" onclick="selectCategory(this.dataset.cat)">
@@ -1985,27 +2005,15 @@
       renderCategories();
     }
 
-    function sortSizeKeys(keys) {
-      return [...keys].sort((a, b) => {
-        const ia = ALL_PRESET_SIZES.indexOf(a);
-        const ib = ALL_PRESET_SIZES.indexOf(b);
-        if (ia !== -1 && ib !== -1) return ia - ib;
-        if (ia !== -1) return -1;
-        if (ib !== -1) return 1;
-        return a.localeCompare(b, "es", { numeric: true });
-      });
-    }
-
     function renderCatalog() {
-      renderWholesaleBanner();
       const grid = document.getElementById("productGrid");
       const filtered = state.products.filter(p => {
         const prodCats = getProductCategories(p);
         const matchCat = state.selectedCategory === "Todos" || prodCats.includes(state.selectedCategory);
         const matchSearch = !state.searchQuery ||
           p.name.toLowerCase().includes(state.searchQuery) ||
-          (p.description && p.description.toLowerCase().includes(state.searchQuery)) ||
-          prodCats.some(c => c.toLowerCase().includes(state.searchQuery));
+          prodCats.some(c => c.toLowerCase().includes(state.searchQuery)) ||
+          (p.description && p.description.toLowerCase().includes(state.searchQuery));
         return matchCat && matchSearch;
       });
 
@@ -2020,14 +2028,19 @@
       }
 
       grid.innerHTML = filtered.map(p => {
-        const img = (p.images && p.images[0]) || generatePlaceholderSvg(p.name, "CAMIROSTORE");
-        const prodCats = getProductCategories(p);
-        const orderedSizeKeys = sortSizeKeys(Object.keys(p.sizes || {}));
-        const hasAnyStock = orderedSizeKeys.some(k => p.sizes[k]);
-        const hasDorsalSurcharge = Array.isArray(p.dorsales) && p.dorsales.some(d => Number(d.extraPrice || 0) > 0);
-        const pctOff = (p.oldPrice && Number(p.oldPrice) > Number(p.price))
-          ? Math.round(((Number(p.oldPrice) - Number(p.price)) / Number(p.oldPrice)) * 100)
+        const img = (p.images && p.images[0]) || generatePlaceholderSvg(p.name, "CAMIROSTORE.");
+        const sizeEntries = Object.entries(p.sizes || {});
+        const hasAnyStock = sizeEntries.some(([, inStock]) => inStock);
+        const hasDiscount = p.oldPrice && Number(p.oldPrice) > Number(p.price);
+        const discountPct = hasDiscount ? Math.round((1 - Number(p.price) / Number(p.oldPrice)) * 100) : 0;
+        const catsLabel = getProductCategories(p).join(" · ");
+
+        const dorsalsList = Array.isArray(p.dorsales) ? p.dorsales.filter(d => d.available) : [];
+        const hasVariedDorsalPrice = dorsalsList.some(d => Number(d.extraPrice || 0) > 0);
+        const minDorsalExtra = dorsalsList.length
+          ? Math.min(...dorsalsList.map(d => Number(d.extraPrice || 0)))
           : 0;
+        const displayPrice = Number(p.price) + minDorsalExtra;
 
         return `
           <article class="product-card" data-id="${escapeAttr(p.id)}" onclick="openProductDetail(this.dataset.id)">
@@ -2038,7 +2051,7 @@
                   ? `<span class="badge-tag out">Sin stock</span>`
                   : (p.badge ? `<span class="badge-tag">${escapeAttr(p.badge)}</span>` : '')
                 }
-                ${pctOff > 0 ? `<span class="badge-tag discount">-${pctOff}% OFF</span>` : ''}
+                ${hasDiscount && hasAnyStock ? `<span class="badge-tag discount">-${discountPct}% OFF</span>` : ''}
               </div>
               ${(p.images && p.images.length > 1)
                 ? `<span class="photo-count-tag">${p.images.length} fotos</span>`
@@ -2046,19 +2059,16 @@
               }
             </div>
             <div class="product-info">
-              <div class="product-cat">${escapeAttr(prodCats.join(" · "))}</div>
+              <div class="product-cat">${escapeAttr(catsLabel)}</div>
               <h3 class="product-title">${escapeAttr(p.name)}</h3>
               <div class="product-prices">
-                ${hasDorsalSurcharge ? `<span style="font-size:11px; color:var(--muted); font-weight:700;">Desde</span>` : ''}
-                <span class="price-current">${formatARS(p.price)}</span>
-                ${p.oldPrice ? `<span class="price-old">${formatARS(p.oldPrice)}</span>` : ''}
+                <span class="price-current">${hasVariedDorsalPrice ? 'Desde ' : ''}${formatARS(displayPrice)}</span>
+                ${hasDiscount ? `<span class="price-old">${formatARS(p.oldPrice)}</span>` : ''}
               </div>
               <div class="product-sizes-mini">
-                ${orderedSizeKeys.map(sz => `<span class="size-dot ${p.sizes[sz] ? '' : 'off'}">${escapeAttr(sz)}</span>`).join("")}
+                ${sizeEntries.map(([sz, ok]) => `<span class="size-dot ${ok ? '' : 'off'}">${escapeAttr(sz)}</span>`).join("")}
               </div>
-              <button type="button" class="card-cta-btn">
-                ${hasAnyStock ? 'Elegir talle →' : 'Ver detalle'}
-              </button>
+              <button type="button" class="card-cta-btn">${hasAnyStock ? 'Elegir talle →' : 'Ver detalle'}</button>
             </div>
           </article>
         `;
@@ -2066,23 +2076,22 @@
     }
 
     // =========================================================================
-    // FICHA DE PRODUCTO (TALLES ADULTOS/NIÑOS + DORSALES CON PRECIO DIFERENCIADO)
+    // FICHA DE PRODUCTO (TALLES + DORSALES CON PRECIO DIFERENCIADO)
     // =========================================================================
-    let activePdp = { product: null, selectedSize: null, selectedDorsalIdx: null, imgIndex: 0 };
+    let activePdp = { product: null, selectedSize: null, selectedDorsalIndex: null, imgIndex: 0 };
 
     function openProductDetail(id) {
       const prod = state.products.find(p => p.id === id);
       if (!prod) return;
 
-      const orderedKeys = sortSizeKeys(Object.keys(prod.sizes || {}));
-      const availableSizes = orderedKeys.filter(sz => prod.sizes[sz]);
+      const availableSizes = Object.entries(prod.sizes || {}).filter(([, ok]) => ok).map(([sz]) => sz);
       const dorsales = Array.isArray(prod.dorsales) ? prod.dorsales : [];
       const firstAvailDorsalIdx = dorsales.findIndex(d => d.available);
 
       activePdp = {
         product: prod,
         selectedSize: availableSizes[0] || null,
-        selectedDorsalIdx: firstAvailDorsalIdx > -1 ? firstAvailDorsalIdx : null,
+        selectedDorsalIndex: dorsales.length ? (firstAvailDorsalIdx > -1 ? firstAvailDorsalIdx : null) : null,
         imgIndex: 0
       };
 
@@ -2090,28 +2099,23 @@
       document.getElementById("productModal").classList.add("open");
     }
 
-    function getActivePdpUnitPrice() {
-      const { product: p, selectedDorsalIdx } = activePdp;
-      const dorsales = Array.isArray(p.dorsales) ? p.dorsales : [];
-      const activeDorsal = (selectedDorsalIdx !== null && dorsales[selectedDorsalIdx]) ? dorsales[selectedDorsalIdx] : null;
-      const extra = activeDorsal ? Number(activeDorsal.extraPrice || 0) : 0;
-      return Number(p.price) + extra;
-    }
-
     function renderPdpContent() {
-      const { product: p, selectedSize, selectedDorsalIdx, imgIndex } = activePdp;
-      const images = (p.images && p.images.length) ? p.images : [generatePlaceholderSvg(p.name, "CAMIROSTORE")];
-      const orderedKeys = sortSizeKeys(Object.keys(p.sizes || {}));
-      const hasStock = orderedKeys.some(sz => p.sizes[sz]);
+      const { product: p, selectedSize, selectedDorsalIndex, imgIndex } = activePdp;
+      const images = (p.images && p.images.length) ? p.images : [generatePlaceholderSvg(p.name, "CAMIROSTORE.")];
+      const sizeEntries = Object.entries(p.sizes || {});
+      const hasStock = sizeEntries.some(([, ok]) => ok);
       const dorsales = Array.isArray(p.dorsales) ? p.dorsales : [];
       const hasDorsales = dorsales.length > 0;
-      const hasDorsalStock = !hasDorsales || dorsales.some(d => d.available);
-      const canAdd = hasStock && hasDorsalStock;
+      const hasAvailableDorsal = !hasDorsales || dorsales.some(d => d.available);
+      const canAdd = hasStock && hasAvailableDorsal;
+      const catsLabel = getProductCategories(p).join(" · ");
 
-      const activeDorsal = (selectedDorsalIdx !== null && dorsales[selectedDorsalIdx]) ? dorsales[selectedDorsalIdx] : null;
-      const extraPrice = activeDorsal ? Number(activeDorsal.extraPrice || 0) : 0;
-      const unitPrice = Number(p.price) + extraPrice;
-      const s = state.settings;
+      const chosenDorsalObj = (hasDorsales && selectedDorsalIndex !== null && dorsales[selectedDorsalIndex])
+        ? dorsales[selectedDorsalIndex]
+        : null;
+      const extraPrice = chosenDorsalObj ? Number(chosenDorsalObj.extraPrice || 0) : 0;
+      const currentUnitPrice = Number(p.price) + extraPrice;
+      const currentOldPrice = p.oldPrice ? Number(p.oldPrice) + extraPrice : null;
 
       document.getElementById("pdpContent").innerHTML = `
         <div class="pdp-gallery">
@@ -2130,27 +2134,31 @@
         </div>
 
         <div class="pdp-details">
-          <div class="product-cat">${escapeAttr(getProductCategories(p).join(" · "))}</div>
+          <div class="product-cat">${escapeAttr(catsLabel)}</div>
           <h2>${escapeAttr(p.name)}</h2>
 
           <div class="pdp-price-box">
             <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;">
-              <span class="pdp-price">${formatARS(unitPrice)}</span>
-              ${p.oldPrice ? `<span class="price-old" style="font-size:15px;">${formatARS(Number(p.oldPrice) + extraPrice)}</span>` : ''}
-              ${extraPrice > 0 ? `<span style="font-size:11px; font-weight:800; background:#000; color:#fff; padding:2px 7px; border-radius:4px;">Incluye +${formatARS(extraPrice)} por dorsal</span>` : ''}
+              <span class="pdp-price">${formatARS(currentUnitPrice)}</span>
+              ${currentOldPrice ? `<span class="price-old" style="font-size:15px;">${formatARS(currentOldPrice)}</span>` : ''}
             </div>
-            <div class="pdp-transfer-note">Pago exclusivo por transferencia bancaria</div>
+            ${extraPrice > 0 ? `
+              <div style="font-size:12px; font-weight:700; color:#000; margin-top:2px;">
+                Incluye +${formatARS(extraPrice)} por dorsal (${escapeAttr(chosenDorsalObj.name)})
+              </div>
+            ` : ''}
+            <div class="pdp-transfer-note">Pago exclusivo por transferencia (Alias: <strong>${escapeAttr(state.settings.alias)}</strong>)</div>
             <div class="pdp-wholesale-pill">
-              Mayorista: +6 u. ${formatARS(Math.max(0, unitPrice - Number(s.off6)))} c/u · +12 u. ${formatARS(Math.max(0, unitPrice - Number(s.off12)))} c/u · +18 u. ${formatARS(Math.max(0, unitPrice - Number(s.off18)))} c/u
+              Mayorista: +6 prendas ${formatARS(currentUnitPrice - state.settings.off6)} c/u · +12 ${formatARS(currentUnitPrice - state.settings.off12)} c/u · +18 ${formatARS(currentUnitPrice - state.settings.off18)} c/u
             </div>
           </div>
 
           <div>
-            <label style="font-size:12px; font-weight:800; text-transform:uppercase;">1. Seleccioná tu talle:</label>
+            <label style="font-size:12px; font-weight:800; text-transform:uppercase;">Seleccioná tu talle:</label>
             <div class="size-selector">
-              ${orderedKeys.map(sz => `
+              ${sizeEntries.map(([sz, ok]) => `
                 <button type="button" class="size-btn ${selectedSize === sz ? 'selected' : ''}"
-                        ${!p.sizes[sz] ? 'disabled' : ''}
+                        ${!ok ? 'disabled' : ''}
                         data-sz="${escapeAttr(sz)}"
                         onclick="selectPdpSize(this.dataset.sz)">
                   ${escapeAttr(sz)}
@@ -2161,15 +2169,15 @@
 
           ${hasDorsales ? `
             <div>
-              <label style="font-size:12px; font-weight:800; text-transform:uppercase;">2. Elegí opción de dorsal:</label>
+              <label style="font-size:12px; font-weight:800; text-transform:uppercase;">Seleccioná opción / dorsal:</label>
               <div class="size-selector">
                 ${dorsales.map((d, idx) => {
                   const dExtra = Number(d.extraPrice || 0);
                   return `
-                    <button type="button" class="size-btn ${selectedDorsalIdx === idx ? 'selected' : ''}"
+                    <button type="button" class="size-btn ${selectedDorsalIndex === idx ? 'selected' : ''}"
                             ${!d.available ? 'disabled' : ''}
                             onclick="selectPdpDorsal(${idx})">
-                      ${escapeAttr(d.name)} ${dExtra > 0 ? `(+${formatARS(dExtra)})` : ''}
+                      ${escapeAttr(d.name)}${dExtra > 0 ? ` (+${formatARS(dExtra)})` : ''}
                     </button>
                   `;
                 }).join("")}
@@ -2178,7 +2186,7 @@
           ` : ''}
 
           <button type="button" class="btn-primary" ${!canAdd ? 'disabled' : ''} onclick="addCurrentProductToCart()">
-            ${canAdd ? `Agregar al carrito · ${formatARS(unitPrice)}` : 'Sin stock disponible'}
+            ${canAdd ? `Agregar al carrito · ${formatARS(currentUnitPrice)}` : 'Sin stock disponible'}
           </button>
 
           ${p.description ? `
@@ -2202,27 +2210,27 @@
     }
 
     function selectPdpDorsal(idx) {
-      activePdp.selectedDorsalIdx = idx;
+      activePdp.selectedDorsalIndex = idx;
       renderPdpContent();
     }
 
     function addCurrentProductToCart() {
-      const { product: p, selectedSize, selectedDorsalIdx } = activePdp;
+      const { product: p, selectedSize, selectedDorsalIndex } = activePdp;
       if (!selectedSize) {
         showToast("Elegí un talle primero");
         return;
       }
 
       const dorsales = Array.isArray(p.dorsales) ? p.dorsales : [];
-      if (dorsales.length > 0 && selectedDorsalIdx === null) {
-        showToast("Elegí un dorsal disponible");
+      if (dorsales.length && selectedDorsalIndex === null) {
+        showToast("Elegí una opción de dorsal disponible");
         return;
       }
 
-      const chosenDorsalObj = (selectedDorsalIdx !== null && dorsales[selectedDorsalIdx]) ? dorsales[selectedDorsalIdx] : null;
+      const chosenDorsalObj = dorsales.length ? dorsales[selectedDorsalIndex] : null;
       const dorsalName = chosenDorsalObj ? chosenDorsalObj.name : "";
       const extraPrice = chosenDorsalObj ? Number(chosenDorsalObj.extraPrice || 0) : 0;
-      const finalUnitPrice = Number(p.price) + extraPrice;
+      const unitPrice = Number(p.price) + extraPrice;
 
       const existingIdx = state.cart.findIndex(
         item => item.productId === p.id && item.size === selectedSize && (item.dorsal || "") === dorsalName
@@ -2230,12 +2238,14 @@
 
       if (existingIdx > -1) {
         state.cart[existingIdx].qty += 1;
-        state.cart[existingIdx].price = finalUnitPrice;
+        state.cart[existingIdx].price = unitPrice;
       } else {
         state.cart.push({
           productId: p.id,
           name: p.name,
-          price: finalUnitPrice,
+          basePrice: Number(p.price),
+          extraPrice: extraPrice,
+          price: unitPrice,
           size: selectedSize,
           dorsal: dorsalName,
           image: (p.images && p.images[0]) || "",
@@ -2246,11 +2256,11 @@
       persistCart();
       closeModal("productModal");
       openCart();
-      showToast("Producto agregado al carrito");
+      showToast("Prenda agregada al carrito");
     }
 
     // =========================================================================
-    // CARRITO, DESCUENTOS MAYORISTAS, CALCULADORA CP Y FORMULARIOS DE ENVÍO
+    // CARRITO, DESCUENTOS MAYORISTAS AUTOMÁTICOS, CP Y CHECKOUT
     // =========================================================================
     function persistCart() {
       localStorage.setItem("camiro_cart", JSON.stringify(state.cart));
@@ -2259,7 +2269,8 @@
     }
 
     function updateCartBadge() {
-      document.getElementById("cartCount").textContent = getTotalCartUnits();
+      const count = state.cart.reduce((acc, item) => acc + item.qty, 0);
+      document.getElementById("cartCount").textContent = count;
     }
 
     function openCart() {
@@ -2347,55 +2358,57 @@
         return;
       }
 
-      const totalUnits = getTotalCartUnits();
-      const unitOff = getWholesaleUnitDiscount(totalUnits);
-      const wholesaleDiscount = unitOff * totalUnits;
-      const rawSubtotal = state.cart.reduce((sum, item) => sum + item.price * item.qty, 0);
-      const netSubtotal = Math.max(0, rawSubtotal - wholesaleDiscount);
       const s = state.settings;
-
-      let promoNotice = "";
-      if (totalUnits >= 18) {
-        promoNotice = `<strong>¡Precio mayorista tope aplicado!</strong> Ahorrás ${formatARS(unitOff)} por prenda (${formatARS(wholesaleDiscount)} en total).`;
-      } else if (totalUnits >= 12) {
-        promoNotice = `<strong>Descuento mayorista activo:</strong> -${formatARS(unitOff)} por prenda. Sumá ${18 - totalUnits} más para -${formatARS(s.off18)} c/u.`;
-      } else if (totalUnits >= 6) {
-        promoNotice = `<strong>Descuento mayorista activo:</strong> -${formatARS(unitOff)} por prenda. Sumá ${12 - totalUnits} más para -${formatARS(s.off12)} c/u.`;
-      } else {
-        promoNotice = `Tenés <strong>${totalUnits}</strong> ${totalUnits === 1 ? 'prenda' : 'prendas'}. Sumá <strong>${6 - totalUnits} más</strong> para activar <strong>${formatARS(s.off6)} OFF</strong> por unidad.`;
-      }
-
-      let html = `<div class="wholesale-cart-banner">${promoNotice}</div>`;
-
-      html += state.cart.map((item, idx) => `
-        <div class="cart-item">
-          <img src="${item.image || generatePlaceholderSvg(item.name, '')}" alt="${escapeAttr(item.name)}" />
-          <div class="cart-item-info">
-            <div class="cart-item-title">${escapeAttr(item.name)}</div>
-            <div class="cart-item-meta">
-              Talle: <strong>${escapeAttr(item.size)}</strong>
-              ${item.dorsal ? ` · Dorsal: <strong>${escapeAttr(item.dorsal)}</strong>` : ''}
-            </div>
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <div class="qty-controls">
-                <button type="button" onclick="changeCartQty(${idx}, -1)">-</button>
-                <span>${item.qty}</span>
-                <button type="button" onclick="changeCartQty(${idx}, 1)">+</button>
-              </div>
-              <strong style="font-size:14px;">${formatARS(item.price * item.qty)}</strong>
-            </div>
-          </div>
-        </div>
-      `).join("");
+      const totalQty = state.cart.reduce((sum, item) => sum + item.qty, 0);
+      const rawSubtotal = state.cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+      const discountPerUnit = getWholesaleDiscountPerUnit(totalQty);
+      const totalWholesaleDiscount = discountPerUnit * totalQty;
+      const discountedSubtotal = Math.max(0, rawSubtotal - totalWholesaleDiscount);
 
       const allowMoto = state.zoneType === "caba";
-      const allowRetiro = (state.zoneType === "caba" || state.zoneType === "gba_cercano");
-      const zoneLabel = state.zoneType === "caba"
-        ? "CABA (habilitado Moto, Correo y Retiro en Lugano)."
-        : (state.zoneType === "gba_cercano"
-          ? "Zona cercana a Villa Lugano (habilitado Correo y Retiro sin cargo)."
-          : "Interior / Resto del país (habilitado Correo Argentino).");
+      const allowRetiro = state.zoneType === "caba" || state.zoneType === "gba_cercano";
 
+      let bannerMsg = "";
+      if (totalQty >= 18) {
+        bannerMsg = `<strong>¡PRECIO MAYORISTA TOPE ACTIVO!</strong> Tenés ${formatARS(discountPerUnit)} OFF por unidad (${totalQty} prendas).`;
+      } else if (totalQty >= 12) {
+        bannerMsg = `<strong>Descuento Mayorista Activo:</strong> ${formatARS(discountPerUnit)} OFF c/u. Sumá <strong>${18 - totalQty}</strong> más para llegar a ${formatARS(s.off18)} OFF c/u.`;
+      } else if (totalQty >= 6) {
+        bannerMsg = `<strong>Descuento Mayorista Activo:</strong> ${formatARS(discountPerUnit)} OFF c/u. Sumá <strong>${12 - totalQty}</strong> más para llegar a ${formatARS(s.off12)} OFF c/u.`;
+      } else {
+        bannerMsg = `Tenés <strong>${totalQty}</strong> ${totalQty === 1 ? 'prenda' : 'prendas'}. Sumá <strong>${6 - totalQty}</strong> más para activar <strong>${formatARS(s.off6)} OFF c/u</strong>.`;
+      }
+
+      let html = `<div class="wholesale-cart-banner">${bannerMsg}</div>`;
+
+      html += state.cart.map((item, idx) => {
+        const effUnitPrice = Math.max(0, item.price - discountPerUnit);
+        return `
+          <div class="cart-item">
+            <img src="${item.image || generatePlaceholderSvg(item.name, '')}" alt="${escapeAttr(item.name)}" />
+            <div class="cart-item-info">
+              <div class="cart-item-title">${escapeAttr(item.name)}</div>
+              <div class="cart-item-meta">
+                Talle: <strong>${escapeAttr(item.size)}</strong>
+                ${item.dorsal ? ` · Opción: <strong>${escapeAttr(item.dorsal)}</strong>` : ''}
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div class="qty-controls">
+                  <button type="button" onclick="changeCartQty(${idx}, -1)">-</button>
+                  <span>${item.qty}</span>
+                  <button type="button" onclick="changeCartQty(${idx}, 1)">+</button>
+                </div>
+                <div style="text-align:right;">
+                  ${discountPerUnit > 0 ? `<div style="font-size:11px; color:var(--muted); text-decoration:line-through;">${formatARS(item.price * item.qty)}</div>` : ''}
+                  <strong style="font-size:14px;">${formatARS(effUnitPrice * item.qty)}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      // Paso 1: Calculadora por Código Postal
       html += `
         <div class="shipping-box">
           <h4>1. Calculá tu envío</h4>
@@ -2406,7 +2419,13 @@
 
           ${state.cpChecked ? `
             <div style="font-size:11px; color:var(--muted); margin-top:8px;">
-              CP <strong>${escapeAttr(state.cpInput)}</strong> · ${zoneLabel}
+              CP <strong>${escapeAttr(state.cpInput)}</strong> · ${
+                state.zoneType === "caba"
+                  ? "Zona CABA detectada (habilitado Moto CABA, Correo y Retiro en Lugano)."
+                  : (state.zoneType === "gba_cercano"
+                    ? "Localidad cercana a Villa Lugano (habilitado Correo Argentino y Retiro en Lugano)."
+                    : "Envío nacional por Correo Argentino.")
+              }
             </div>
 
             <div class="ship-options">
@@ -2414,7 +2433,7 @@
                 <div class="ship-option ${state.selectedShipping === 'moto_caba' ? 'selected' : ''}" onclick="selectShippingMethod('moto_caba')">
                   <div>
                     <div class="ship-option-title">Envío en Moto (Solo CABA)</div>
-                    <div class="ship-option-sub">Entrega a domicilio en Capital Federal</div>
+                    <div class="ship-option-sub">Entrega rápida a domicilio en Capital Federal</div>
                   </div>
                   <div class="ship-option-price">${formatARS(s.shipMotoCaba)}</div>
                 </div>
@@ -2448,142 +2467,132 @@
             </div>
           ` : `
             <p style="font-size:12px; color:var(--muted); margin-top:8px;">
-              Ingresá tu Código Postal para ver las opciones disponibles en tu zona.
+              Ingresá tu código postal para ver las opciones de entrega disponibles en tu zona.
             </p>
           `}
         </div>
       `;
 
-      // Formularios personalizados según tipo de envío elegido
+      // Paso 2: Formularios específicos por método de envío
       if (state.cpChecked && state.selectedShipping) {
-        const method = state.selectedShipping;
-        let fieldsHtml = "";
+        const m = state.selectedShipping;
+        html += `<div class="shipping-box" style="background:#fff;"><h4>2. Datos para el envío</h4>`;
 
-        if (method === "moto_caba") {
-          fieldsHtml = `
+        if (m === "moto_caba") {
+          html += `
             <div class="form-group">
-              <label>Nombre y apellido de contacto *</label>
-              <input type="text" placeholder="Ej: Juan Pérez" value="${escapeAttr(state.customer.name)}" oninput="state.customer.name=this.value" />
-            </div>
-            <div class="form-group">
-              <label>Teléfono de contacto (WhatsApp) *</label>
-              <input type="tel" placeholder="Ej: 11 2345-6789" value="${escapeAttr(state.customer.phone)}" oninput="state.customer.phone=this.value" />
-            </div>
-            <div class="form-group">
-              <label>Dirección completa en CABA (Calle, altura, piso/depto) *</label>
+              <label>📍 Dirección completa (Calle, altura, piso/depto) *</label>
               <input type="text" placeholder="Ej: Av. Rivadavia 5200, 3° B" value="${escapeAttr(state.customer.address)}" oninput="state.customer.address=this.value" />
             </div>
             <div class="form-group">
-              <label>Horario amplio de recepción (mínimo 4 hs) *</label>
+              <label>👤 Nombre y Apellido *</label>
+              <input type="text" placeholder="Ej: Juan Pérez" value="${escapeAttr(state.customer.name)}" oninput="state.customer.name=this.value" />
+            </div>
+            <div class="form-group">
+              <label>📱 Teléfono / WhatsApp de contacto *</label>
+              <input type="tel" placeholder="Ej: 11 2345-6789" value="${escapeAttr(state.customer.phone)}" oninput="state.customer.phone=this.value" />
+            </div>
+            <div class="form-group">
+              <label>⏰ Horario amplio de recepción (mínimo 4 hs) *</label>
               <input type="text" placeholder="Ej: De 14:00 a 18:00 hs" value="${escapeAttr(state.customer.horarioMoto)}" oninput="state.customer.horarioMoto=this.value" />
             </div>
           `;
-        } else if (method === "correo_sucursal") {
-          fieldsHtml = `
+        } else if (m === "correo_sucursal") {
+          html += `
             <div class="form-group">
-              <label>Nombre y apellido *</label>
-              <input type="text" placeholder="Nombre completo de quien retira" value="${escapeAttr(state.customer.name)}" oninput="state.customer.name=this.value" />
+              <label>👤 Nombre y Apellido *</label>
+              <input type="text" placeholder="Ej: Juan Pérez" value="${escapeAttr(state.customer.name)}" oninput="state.customer.name=this.value" />
             </div>
             <div class="form-group">
-              <label>Provincia *</label>
-              <input type="text" placeholder="Ej: Buenos Aires / Córdoba / Santa Fe" value="${escapeAttr(state.customer.provincia)}" oninput="state.customer.provincia=this.value" />
+              <label>📍 Provincia *</label>
+              <input type="text" placeholder="Ej: Buenos Aires / Santa Fe / Córdoba" value="${escapeAttr(state.customer.provincia)}" oninput="state.customer.provincia=this.value" />
             </div>
             <div class="form-group">
-              <label>Sucursal de destino (con la localidad) *</label>
+              <label>🏤 Sucursal de destino (con la localidad) *</label>
               <input type="text" placeholder="Ej: Sucursal Morón Centro, Buenos Aires" value="${escapeAttr(state.customer.branch)}" oninput="state.customer.branch=this.value" />
             </div>
             <div class="form-group">
-              <label>Correo electrónico *</label>
-              <input type="email" placeholder="tuemail@ejemplo.com" value="${escapeAttr(state.customer.email)}" oninput="state.customer.email=this.value" />
+              <label>✉️ Correo electrónico *</label>
+              <input type="email" placeholder="Ej: juan@gmail.com" value="${escapeAttr(state.customer.email)}" oninput="state.customer.email=this.value" />
             </div>
             <div class="form-group">
-              <label>Celular (WhatsApp) *</label>
+              <label>📱 Celular *</label>
               <input type="tel" placeholder="Ej: 11 2345-6789" value="${escapeAttr(state.customer.phone)}" oninput="state.customer.phone=this.value" />
             </div>
           `;
-        } else if (method === "correo_domicilio") {
-          fieldsHtml = `
+        } else if (m === "correo_domicilio") {
+          html += `
             <div class="form-group">
-              <label>Nombre y apellido *</label>
-              <input type="text" placeholder="Nombre completo de quien recibe" value="${escapeAttr(state.customer.name)}" oninput="state.customer.name=this.value" />
-            </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-              <div class="form-group">
-                <label>Provincia *</label>
-                <input type="text" placeholder="Ej: Buenos Aires" value="${escapeAttr(state.customer.provincia)}" oninput="state.customer.provincia=this.value" />
-              </div>
-              <div class="form-group">
-                <label>Localidad *</label>
-                <input type="text" placeholder="Ej: Quilmes" value="${escapeAttr(state.customer.localidad)}" oninput="state.customer.localidad=this.value" />
-              </div>
-            </div>
-            <div style="display:grid; grid-template-columns:2fr 1fr; gap:8px;">
-              <div class="form-group">
-                <label>Dirección (calle y altura) *</label>
-                <input type="text" placeholder="Ej: San Martín 1250" value="${escapeAttr(state.customer.address)}" oninput="state.customer.address=this.value" />
-              </div>
-              <div class="form-group">
-                <label>Piso y depto (si es edificio)</label>
-                <input type="text" placeholder="Ej: 4° A" value="${escapeAttr(state.customer.pisoDepto)}" oninput="state.customer.pisoDepto=this.value" />
-              </div>
-            </div>
-            <div style="display:grid; grid-template-columns:1fr 2fr; gap:8px;">
-              <div class="form-group">
-                <label>Código postal *</label>
-                <input type="text" value="${escapeAttr(state.cpInput)}" oninput="state.cpInput=this.value" />
-              </div>
-              <div class="form-group">
-                <label>Celular (WhatsApp) *</label>
-                <input type="tel" placeholder="Ej: 11 2345-6789" value="${escapeAttr(state.customer.phone)}" oninput="state.customer.phone=this.value" />
-              </div>
+              <label>👤 Nombre y Apellido *</label>
+              <input type="text" placeholder="Ej: Juan Pérez" value="${escapeAttr(state.customer.name)}" oninput="state.customer.name=this.value" />
             </div>
             <div class="form-group">
-              <label>Correo electrónico *</label>
-              <input type="email" placeholder="tuemail@ejemplo.com" value="${escapeAttr(state.customer.email)}" oninput="state.customer.email=this.value" />
+              <label>📍 Provincia *</label>
+              <input type="text" placeholder="Ej: Buenos Aires" value="${escapeAttr(state.customer.provincia)}" oninput="state.customer.provincia=this.value" />
+            </div>
+            <div class="form-group">
+              <label>🏙️ Localidad *</label>
+              <input type="text" placeholder="Ej: San Justo" value="${escapeAttr(state.customer.localidad)}" oninput="state.customer.localidad=this.value" />
+            </div>
+            <div class="form-group">
+              <label>🏡 Dirección (calle y altura) *</label>
+              <input type="text" placeholder="Ej: Arieta 2450" value="${escapeAttr(state.customer.address)}" oninput="state.customer.address=this.value" />
+            </div>
+            <div class="form-group">
+              <label>🏢 Si es edificio: piso y departamento (opcional)</label>
+              <input type="text" placeholder="Ej: Piso 4, Depto B" value="${escapeAttr(state.customer.pisoDepto)}" oninput="state.customer.pisoDepto=this.value" />
+            </div>
+            <div class="form-group">
+              <label>📮 Código postal *</label>
+              <input type="text" value="${escapeAttr(state.cpInput)}" oninput="state.cpInput=this.value" />
+            </div>
+            <div class="form-group">
+              <label>✉️ Correo electrónico *</label>
+              <input type="email" placeholder="Ej: juan@gmail.com" value="${escapeAttr(state.customer.email)}" oninput="state.customer.email=this.value" />
+            </div>
+            <div class="form-group">
+              <label>📱 Celular *</label>
+              <input type="tel" placeholder="Ej: 11 2345-6789" value="${escapeAttr(state.customer.phone)}" oninput="state.customer.phone=this.value" />
             </div>
           `;
-        } else if (method === "retiro_lugano") {
-          fieldsHtml = `
+        } else if (m === "retiro_lugano") {
+          html += `
             <div class="form-group">
-              <label>Nombre y apellido *</label>
-              <input type="text" placeholder="Nombre completo" value="${escapeAttr(state.customer.name)}" oninput="state.customer.name=this.value" />
+              <label>👤 Nombre y Apellido *</label>
+              <input type="text" placeholder="Ej: Juan Pérez" value="${escapeAttr(state.customer.name)}" oninput="state.customer.name=this.value" />
             </div>
             <div class="form-group">
-              <label>Celular (WhatsApp) *</label>
+              <label>📱 Celular / WhatsApp *</label>
               <input type="tel" placeholder="Ej: 11 2345-6789" value="${escapeAttr(state.customer.phone)}" oninput="state.customer.phone=this.value" />
             </div>
             <p style="font-size:12px; color:var(--muted); background:var(--surface); padding:8px 10px; border-radius:6px;">
-              La dirección exacta en <strong>Villa Lugano (CABA)</strong> se envía por WhatsApp al confirmar tu pedido.
+              La dirección exacta en <strong>Villa Lugano (CABA)</strong> se envía por WhatsApp una vez confirmado el pedido.
             </p>
           `;
         }
 
         html += `
-          <div class="shipping-box" style="background:#fff;">
-            <h4>2. Datos para el envío</h4>
-            ${fieldsHtml}
-            <div style="margin-top:12px; padding:10px; background:var(--surface); border-radius:8px; font-size:12px;">
-              <strong>Medio de pago único:</strong> Transferencia Bancaria.<br/>
-              <span style="color:var(--muted);">No se acepta efectivo ni tarjetas. Al confirmar verás el Alias para transferir.</span>
-            </div>
+          <div style="margin-top:12px; padding:10px; background:var(--surface); border-radius:8px; font-size:12px;">
+            <strong>Medio de pago único:</strong> Transferencia Bancaria.<br/>
+            <span style="color:var(--muted);">No se acepta efectivo ni tarjetas. Al confirmar verás el Alias para transferir.</span>
           </div>
-        `;
+        </div>`;
       }
 
       body.innerHTML = html;
 
       const shipCost = state.selectedShipping ? getShippingPrice(state.selectedShipping) : 0;
-      const total = netSubtotal + shipCost;
+      const grandTotal = discountedSubtotal + shipCost;
 
       footer.innerHTML = `
         <div class="total-row">
-          <span>Subtotal (${totalUnits} ${totalUnits === 1 ? 'prenda' : 'prendas'})</span>
+          <span>Subtotal (${totalQty} ${totalQty === 1 ? 'prenda' : 'prendas'})</span>
           <span>${formatARS(rawSubtotal)}</span>
         </div>
-        ${wholesaleDiscount > 0 ? `
+        ${totalWholesaleDiscount > 0 ? `
           <div class="total-row discount">
-            <span>Descuento mayorista (-${formatARS(unitOff)} c/u)</span>
-            <span>-${formatARS(wholesaleDiscount)}</span>
+            <span>Descuento mayorista (-${formatARS(discountPerUnit)} c/u)</span>
+            <span>-${formatARS(totalWholesaleDiscount)}</span>
           </div>
         ` : ''}
         <div class="total-row">
@@ -2592,7 +2601,7 @@
         </div>
         <div class="total-row grand">
           <span>Total a transferir</span>
-          <span>${formatARS(total)}</span>
+          <span>${formatARS(grandTotal)}</span>
         </div>
         <button type="button" class="btn-primary" onclick="finalizeOrder()">
           Confirmar pedido por transferencia
@@ -2606,53 +2615,53 @@
         return;
       }
 
-      const method = state.selectedShipping;
+      const m = state.selectedShipping;
       const c = state.customer;
 
-      if (!c.name.trim() || !c.phone.trim()) {
-        showToast("Completá tu nombre y teléfono de contacto");
-        return;
+      if (m === "moto_caba") {
+        if (!c.address.trim() || !c.name.trim() || !c.phone.trim() || !c.horarioMoto.trim()) {
+          showToast("Completá dirección, nombre, teléfono y horario de recepción (mín. 4 hs)");
+          return;
+        }
+      } else if (m === "correo_sucursal") {
+        if (!c.name.trim() || !c.provincia.trim() || !c.branch.trim() || !c.email.trim() || !c.phone.trim()) {
+          showToast("Completá todos los datos obligatorios para Correo Argentino a Sucursal");
+          return;
+        }
+      } else if (m === "correo_domicilio") {
+        if (!c.name.trim() || !c.provincia.trim() || !c.localidad.trim() || !c.address.trim() || !state.cpInput.trim() || !c.email.trim() || !c.phone.trim()) {
+          showToast("Completá todos los datos obligatorios para Correo Argentino a Domicilio");
+          return;
+        }
+      } else if (m === "retiro_lugano") {
+        if (!c.name.trim() || !c.phone.trim()) {
+          showToast("Completá tu nombre y celular");
+          return;
+        }
       }
 
-      if (method === "moto_caba") {
-        if (!c.address.trim() || !c.horarioMoto.trim()) {
-          showToast("Completá la dirección y el horario amplio (mínimo 4 hs)");
-          return;
-        }
-      } else if (method === "correo_sucursal") {
-        if (!c.provincia.trim() || !c.branch.trim() || !c.email.trim()) {
-          showToast("Completá provincia, sucursal de destino y correo electrónico");
-          return;
-        }
-      } else if (method === "correo_domicilio") {
-        if (!c.provincia.trim() || !c.localidad.trim() || !c.address.trim() || !c.email.trim()) {
-          showToast("Completá provincia, localidad, dirección y correo electrónico");
-          return;
-        }
-      }
-
-      const totalUnits = getTotalCartUnits();
-      const unitOff = getWholesaleUnitDiscount(totalUnits);
-      const wholesaleDiscount = unitOff * totalUnits;
+      const totalQty = state.cart.reduce((sum, item) => sum + item.qty, 0);
       const rawSubtotal = state.cart.reduce((sum, item) => sum + item.price * item.qty, 0);
-      const netSubtotal = Math.max(0, rawSubtotal - wholesaleDiscount);
-      const shipCost = getShippingPrice(method);
-      const total = netSubtotal + shipCost;
+      const discountPerUnit = getWholesaleDiscountPerUnit(totalQty);
+      const totalWholesaleDiscount = discountPerUnit * totalQty;
+      const discountedSubtotal = Math.max(0, rawSubtotal - totalWholesaleDiscount);
+      const shipCost = getShippingPrice(m);
+      const grandTotal = discountedSubtotal + shipCost;
       const orderId = "CS-" + Math.floor(1000 + Math.random() * 9000);
 
       const newOrder = {
         id: orderId,
         createdAt: Date.now(),
         dateStr: new Date().toLocaleString("es-AR"),
-        items: [...state.cart],
-        totalUnits,
-        wholesaleDiscount,
+        items: state.cart.map(it => ({ ...it })),
+        totalQty,
         cp: state.cpInput,
-        shippingType: method,
-        shippingMethod: getShippingLabel(method),
+        shippingType: m,
+        shippingMethod: getShippingLabel(m),
         shippingCost: shipCost,
-        subtotal: netSubtotal,
-        total,
+        rawSubtotal,
+        wholesaleDiscount: totalWholesaleDiscount,
+        total: grandTotal,
         customer: { ...c },
         trackingCode: "",
         status: "Pendiente de comprobante"
@@ -2661,44 +2670,54 @@
       state.orders.unshift(newOrder);
       await saveStoreToCloud();
 
-      const itemsText = newOrder.items.map(it =>
-        `- ${it.qty}x ${it.name} (Talle ${it.size}${it.dorsal ? `, Dorsal: ${it.dorsal}` : ''}) -> ${formatARS(it.price * it.qty)}`
-      ).join("\n");
+      const itemsText = newOrder.items.map(it => {
+        const effPrice = Math.max(0, it.price - discountPerUnit);
+        return `- ${it.qty}x ${it.name} (Talle ${it.size}${it.dorsal ? `, ${it.dorsal}` : ''}) -> ${formatARS(effPrice * it.qty)}`;
+      }).join("\n");
 
-      let deliveryLines = [`*Envío:* ${newOrder.shippingMethod} (${shipCost === 0 ? 'GRATIS' : formatARS(shipCost)})`];
-      if (method === "moto_caba") {
-        deliveryLines.push(`*Dirección:* ${c.address}`);
-        deliveryLines.push(`*Horario recepción:* ${c.horarioMoto}`);
-      } else if (method === "correo_sucursal") {
-        deliveryLines.push(`*Provincia:* ${c.provincia}`);
-        deliveryLines.push(`*Sucursal destino:* ${c.branch}`);
-        deliveryLines.push(`*Email:* ${c.email}`);
-      } else if (method === "correo_domicilio") {
-        deliveryLines.push(`*Provincia:* ${c.provincia} · *Localidad:* ${c.localidad}`);
-        deliveryLines.push(`*Dirección:* ${c.address}${c.pisoDepto ? ` (${c.pisoDepto})` : ''}`);
-        deliveryLines.push(`*CP:* ${newOrder.cp}`);
-        deliveryLines.push(`*Email:* ${c.email}`);
+      let deliveryLines = [`Método: ${newOrder.shippingMethod} (${shipCost === 0 ? 'GRATIS' : formatARS(shipCost)})`];
+      if (m === "moto_caba") {
+        deliveryLines.push(`📍 Dirección: ${c.address} (CP ${newOrder.cp})`);
+        deliveryLines.push(`👤 Contacto: ${c.name} · Tel: ${c.phone}`);
+        deliveryLines.push(`⏰ Horario recepción: ${c.horarioMoto}`);
+      } else if (m === "correo_sucursal") {
+        deliveryLines.push(`👤 Nombre: ${c.name}`);
+        deliveryLines.push(`📍 Provincia: ${c.provincia}`);
+        deliveryLines.push(`🏤 Sucursal: ${c.branch} (CP ${newOrder.cp})`);
+        deliveryLines.push(`✉️ Email: ${c.email}`);
+        deliveryLines.push(`📱 Celular: ${c.phone}`);
+      } else if (m === "correo_domicilio") {
+        deliveryLines.push(`👤 Nombre: ${c.name}`);
+        deliveryLines.push(`📍 Provincia: ${c.provincia} · Localidad: ${c.localidad}`);
+        deliveryLines.push(`🏡 Dirección: ${c.address}${c.pisoDepto ? ` (${c.pisoDepto})` : ''}`);
+        deliveryLines.push(`📮 CP: ${newOrder.cp}`);
+        deliveryLines.push(`✉️ Email: ${c.email}`);
+        deliveryLines.push(`📱 Celular: ${c.phone}`);
       } else {
-        deliveryLines.push(`*CP:* ${newOrder.cp}`);
+        deliveryLines.push(`👤 Retira: ${c.name} · Cel: ${c.phone}`);
       }
 
-      const waMsg = [
+      const waMsgParts = [
         `*NUEVO PEDIDO CAMIROSTORE. (${orderId})*`,
         ``,
-        `*Cliente:* ${c.name}`,
-        `*Celular:* ${c.phone}`,
-        ``,
-        `*Detalle (${totalUnits} prendas):*`,
-        itemsText,
-        wholesaleDiscount > 0 ? `*Descuento mayorista:* -${formatARS(wholesaleDiscount)}` : ``,
-        ``,
-        ...deliveryLines,
-        ``,
-        `*Total a transferir:* ${formatARS(total)}`,
-        `_(Envío comprobante de transferencia a ${state.settings.alias})_`
-      ].filter(Boolean).join("\n");
+        `*Detalle (${totalQty} prendas):*`,
+        itemsText
+      ];
 
-      const waUrl = `https://wa.me/${state.settings.whatsapp}?text=${encodeURIComponent(waMsg)}`;
+      if (totalWholesaleDiscount > 0) {
+        waMsgParts.push(`\n*Descuento Mayorista aplicado:* -${formatARS(totalWholesaleDiscount)}`);
+      }
+
+      waMsgParts.push(
+        ``,
+        `*Datos de Entrega:*`,
+        deliveryLines.join("\n"),
+        ``,
+        `*Total a transferir:* ${formatARS(grandTotal)}`,
+        `_(Envío comprobante de transferencia a ${state.settings.alias})_`
+      );
+
+      const waUrl = `https://wa.me/${state.settings.whatsapp}?text=${encodeURIComponent(waMsgParts.join("\n"))}`;
 
       state.cart = [];
       persistCart();
@@ -2713,13 +2732,13 @@
         <div class="transfer-card">
           <div class="transfer-row">
             <span>Total a transferir</span>
-            <strong style="font-size:18px;">${formatARS(total)}</strong>
+            <strong style="font-size:18px;">${formatARS(grandTotal)}</strong>
           </div>
           <div class="transfer-row">
             <span>Alias</span>
             <div style="display:flex; align-items:center; gap:8px;">
               <strong>${escapeAttr(state.settings.alias)}</strong>
-              <button type="button" class="copy-pill" data-copy="${escapeAttr(state.settings.alias)}" onclick="copyText(this.dataset.copy)">Copiar</button>
+              <button type="button" class="copy-pill" data-alias="${escapeAttr(state.settings.alias)}" onclick="copyText(this.dataset.alias)">Copiar</button>
             </div>
           </div>
           <div class="transfer-row">
@@ -2733,7 +2752,7 @@
         </div>
 
         <a href="${waUrl}" target="_blank" style="text-decoration:none; display:block;">
-          <button type="button" class="btn-primary">
+          <button type="button" class="btn-primary" style="display:flex; align-items:center; justify-content:center; gap:8px;">
             Enviar pedido y comprobante por WhatsApp
           </button>
         </a>
@@ -2755,6 +2774,8 @@
     function fallbackCopyText(txt) {
       const ta = document.createElement("textarea");
       ta.value = txt;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
       document.body.appendChild(ta);
       ta.select();
       try {
@@ -2767,8 +2788,7 @@
     }
 
     // =========================================================================
-    // PANEL ADMIN (PRODUCTOS, MÚLTIPLES CATEGORÍAS, TALLES ADULTOS/NIÑOS,
-    // DORSALES CON RECARGO, DUPLICAR PRENDA, CONFIGURACIÓN Y PEDIDOS)
+    // PANEL ADMIN COMPLETO
     // =========================================================================
     function openAdminAuth() {
       document.getElementById("adminPinInput").value = "";
@@ -2788,6 +2808,10 @@
 
     function openAdminPanel() {
       resetProductForm();
+      state.bulkSelectedIds = [];
+      resetBulkEditState();
+      state.confirmDeleteCatIdx = null;
+      state.confirmDeleteOrderIdx = null;
       document.getElementById("adminPanelModal").classList.add("open");
       switchAdminTab("products", document.querySelector('.admin-tab[data-tab="products"]'));
     }
@@ -2797,48 +2821,1200 @@
       if (btnEl) btnEl.classList.add("active");
 
       const container = document.getElementById("adminTabContent");
-      if (tabName === "products") renderAdminProductsTab(container);
-      else if (tabName === "categories") renderAdminCategoriesTab(container);
-      else if (tabName === "settings") renderAdminSettingsTab(container);
-      else if (tabName === "orders") renderAdminOrdersTab(container);
+      if (tabName === "products") {
+        renderAdminProductsTab(container);
+      } else if (tabName === "importer") {
+        renderAdminImporterTab(container);
+      } else if (tabName === "categories") {
+        renderAdminCategoriesTab(container);
+      } else if (tabName === "settings") {
+        renderAdminSettingsTab(container);
+      } else if (tabName === "orders") {
+        renderAdminOrdersTab(container);
+      }
     }
 
+    // =========================================================================
+    // IMPORTADOR Y FORMATEADOR AUTOMÁTICO (FORMATO CAMIROSTORE)
+    // =========================================================================
+    const TALLE_NUM_TO_LETTER = {
+      "1": "S",
+      "2": "M",
+      "3": "L",
+      "4": "XL",
+      "5": "XXL",
+      "6": "3XL",
+      "7": "4XL",
+      "8": "5XL",
+      "9": "6XL"
+    };
+
+    const GARMENT_KEYWORDS_REGEX = /\b(camiseta|camisetas|short|shorts|bermuda|bermudas|conjunto|conjuntos|buzo|buzos|campera|camperas|pantal[oó]n|pantalones|musculosa|musculosas|chomba|chombas|remera|remeras|rompeviento|rompevientos|gorra|gorras|media|medias|botinero|chaleco|parka|calza|guiso)\b/i;
+
+    const PROMO_HEADER_REGEX = /^(?:volvieron\s+a\s+ingresar|nuevo\s+ingreso|nuevos\s+ingresos|reingreso|reingresaron|ingresaron|ingres[oó]|llegaron|atenci[oó]n|super\s+promo|oferta|promo|ya\s+disponibles?|stock\s+disponible|imperdible|disponibles?|nuevos\s+modelos|lanzamiento)\b/i;
+
+    const MATERIAL_START_REGEX = /^(?:tela|fabricad[ao]s?\s+en|confeccionad[ao]s?\s+en|material|composici[oó]n|calidad|escudo|marca|cuello|bolsillo|cintura|cord[oó]n|etiqueta|ruedo|detalle|sublimad|bordad|termosellad|microperforad|elastizad|importad)/i;
+
+    function cleanSupplierText(str) {
+      return String(str == null ? "" : str)
+        .replace(/\uFFFD/g, "")
+        .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/g, "")
+        .replace(/[\uFE0E\uFE0F\u20E3\u200B-\u200D\u2060]/g, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+    }
+
+    function stripAllEmojis(str) {
+      let clean = cleanSupplierText(str);
+      try {
+        clean = clean.replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Symbol}]/gu, " ");
+      } catch (e) {
+        clean = clean.replace(/[^\p{L}\p{N}\p{P}\p{Z}$+%#°ºª/()\-:.,]/gu, " ");
+      }
+      return clean
+        .replace(/^[\s•\-*+=>📍👁✅🔥⚠⚡✨📏💰]+/gu, "")
+        .replace(/[\s•\-*+=>.]+$/, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+    }
+
+    function stripDecorEmojis(str) {
+      return stripAllEmojis(str);
+    }
+
+    function normalizeProductTitle(rawTitle) {
+      let t = stripAllEmojis(rawTitle)
+        .replace(/\*+/g, "")
+        .replace(/^(?:nuev[ao]s?\s+|ingres[oó]\s+|reingres[oó]\s+|lleg[oó]\s+|oferta\s+|promo\s+)/i, "")
+        .trim()
+        .toUpperCase();
+      return t;
+    }
+
+    function isMeasureDimensionLine(line) {
+      const clean = stripAllEmojis(line);
+      if (/\d+\s*(?:cm)?\s*(?:x|\/)\s*\d+/i.test(clean) && /\b(?:cm|axila|sisa|espalda|largo|cintura|t[oó]rax|torax)\b/i.test(clean)) return true;
+      if (/\d+\s*(?:cm)?\s*x\s*\d+/i.test(clean)) return true;
+      if (/^(?:talle\s*)?(?:[1-9]|XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL|4|6|8|10|12|14|16)\s*[:\-]/i.test(clean) &&
+          /\b(?:cm|largo|ancho|cintura|t[oó]rax|torax|espalda|manga|reposo|estirada|axila|sisa)\b/i.test(clean)) {
+        return true;
+      }
+      return false;
+    }
+
+    function isPriceOrCurveLine(line) {
+      const clean = stripAllEmojis(line);
+      const low = clean.toLowerCase();
+      if (/\b(curva|precio|mayor|mayorista|menor|minorista|unidad|c\/u|cada\s+uno|valor|sin\s+nombre|con\s+nombre|sin\s+dorsal|con\s+dorsal|lisa)\b/i.test(low) && /\d/.test(low)) return true;
+      if (/^\$?\s*\d{1,3}(?:[.,]\d{3})+(?:\s*[.,])?\s*$/.test(clean)) return true;
+      if (/^\$\s*\d+(?:\s*[.,])?\s*$/.test(clean)) return true;
+      if (/^(?:precio|por\s+curva|por\s+mayor|mayor\s+y\s+unidad|sin\s+nombre|con\s+nombre|camiseta\s+con\s+nombre\s+y\s+n[uú]mero|camiseta\s+sin\s+nombre)\s*:?\s*$/i.test(low)) return true;
+      return false;
+    }
+
+    function isPriceOrCurveLine(line) {
+      const clean = stripAllEmojis(line);
+      const low = clean.toLowerCase();
+      if (/\b(precio|precios|curva|mayor|mayorista|menor|minorista|unidad|c\/u|cada\s+uno|valor|sin\s+nombre|con\s+nombre|sin\s+dorsal|con\s+dorsal)\b/i.test(low)) return true;
+      if (/\blisa\b/i.test(low) && (/\d/.test(low) || low.length <= 18)) return true;
+      if (/^\$?\s*\d{1,3}(?:[.,]\d{3})+(?:\s*[.,])?\s*$/.test(clean)) return true;
+      if (/^\$?\s*\d{4,6}(?:\s*[.,])?\s*$/.test(clean)) return true;
+      if (/^\$\s*\d+(?:\s*[.,])?\s*$/.test(clean)) return true;
+      return false;
+    }
+
+    function inferCategoriesFromText(title, fullText) {
+      const availableCats = state.categories.length ? state.categories : DEFAULT_CATEGORIES;
+      const hay = `${title} ${fullText}`.toLowerCase();
+      const matched = new Set();
+
+      const hasKidsKeywords = /\b(ni[ñn]o|ni[ñn]os|infantil|chicos|kids|juvenil|junior)\b/i.test(hay);
+      const hasAdultLetters = /\b(xs|s|m|l|xl|xxl|3xl|4xl|5xl|6xl)\b/i.test(hay) || /\btalle\s*[1-5]\b/i.test(hay);
+      const hasKidsNumbers = /\b(6|8|10|12|14|16)\s*(al|a|-|y|,)\s*(8|10|12|14|16)\b/i.test(hay);
+
+      const addIfExists = candidate => {
+        const found = availableCats.find(c => c.toLowerCase() === candidate.toLowerCase());
+        if (found) matched.add(found);
+      };
+
+      // Coincidencia directa con nombres y palabras clave de categorías creadas en la tienda (ej: "Prendas Boca", "Camisetas retro")
+      const stopWords = new Set(["prendas", "ropa", "indumentaria", "articulos", "artículos", "accesorios", "para", "de", "la", "el", "los", "las"]);
+      availableCats.forEach(cat => {
+        const cLow = cat.toLowerCase().trim();
+        if (cLow.length >= 4 && hay.includes(cLow)) {
+          matched.add(cat);
+          return;
+        }
+        const words = cLow.split(/\s+/).filter(w => w.length >= 4 && !stopWords.has(w));
+        if (words.length && words.every(w => hay.includes(w) || (w.endsWith("s") && hay.includes(w.slice(0, -1))))) {
+          matched.add(cat);
+        }
+      });
+
+      if (hasKidsKeywords || (hasKidsNumbers && !hasAdultLetters)) {
+        addIfExists("Niños");
+        if (/\b(camiseta|remera)\b/i.test(hay)) addIfExists("Camisetas niños");
+        if (/\b(conjunto)\b/i.test(hay)) addIfExists("Conjuntos niños");
+      }
+      if (/\b(camiseta|camisetas|titular|suplente|alternativa|remera|chomba)\b/i.test(hay) && !hasKidsKeywords) {
+        addIfExists("Camisetas");
+      }
+      if (/\b(musculosa|musculosas)\b/i.test(hay)) {
+        addIfExists("Musculosas");
+      }
+      if (/\b(conjunto|conjuntos|equipo|jogging|buzo\s*\+\s*pantal|campera\s*\+\s*pantal)\b/i.test(hay) && !hasKidsKeywords) {
+        addIfExists("Conjuntos");
+      }
+      if (/\b(short|shorts|bermuda|bermudas|pantal[oó]n|pantalones|calza)\b/i.test(hay)) {
+        addIfExists("Shorts");
+        addIfExists("Pantalones");
+      }
+      if (/\b(campera|camperas|buzo|buzos|rompeviento|canguro|chaleco|parka|abrigo)\b/i.test(hay)) {
+        addIfExists("Camperas");
+        addIfExists("Buzos");
+      }
+      if (/\b(media|medias|gorra|piluso|mochila|botinero|canillera|pelota|accesorio|bolso)\b/i.test(hay)) {
+        addIfExists("Accesorios");
+      }
+
+      if (!matched.size) {
+        matched.add(availableCats[0] || "Camisetas");
+      }
+      return Array.from(matched);
+    }
+
+    function parseSizesFromText(lines, fullText) {
+      const sizesObj = {};
+      const isKidsContext = /\b(ni[ñn]o|ni[ñn]os|infantil|chicos|kids)\b/i.test(fullText);
+      const orderedLetters = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "6XL"];
+
+      // Separar líneas explícitas de talles y líneas de medidas (ignorando líneas de curva para no contaminar)
+      const nonCurveLines = lines.filter(l => !/\bcurva\b/i.test(l));
+      const sizeLines = nonCurveLines.filter(l => /\b(talle|talles)\b/i.test(l) && !isMeasureDimensionLine(l));
+      const measureLines = nonCurveLines.filter(l => isMeasureDimensionLine(l));
+      const targetText = sizeLines.length ? sizeLines.join(" ") : nonCurveLines.join(" ");
+
+      // 1. Talle único
+      if (/talle\s*[uú]nico/i.test(targetText)) {
+        sizesObj["Único"] = true;
+      }
+
+      // 2. Rangos de talles de niños (ej: 6 al 16, 4 a 16, 6-14)
+      const kidsRangeRegex = /\b(4|6|8|10|12|14|16)\s*(?:al|a|-|hasta)\s*(6|8|10|12|14|16)\b/gi;
+      let km;
+      while ((km = kidsRangeRegex.exec(targetText)) !== null) {
+        const start = parseInt(km[1], 10);
+        const end = parseInt(km[2], 10);
+        for (let n = Math.min(start, end); n <= Math.max(start, end); n += 2) {
+          if (KIDS_SIZES.includes(String(n))) sizesObj[String(n)] = true;
+        }
+      }
+
+      if (isKidsContext || /\b(8|10|12|14|16)\b/.test(sizeLines.join(" "))) {
+        sizeLines.forEach(sl => {
+          const nums = sl.match(/\b(4|6|8|10|12|14|16)\b/g);
+          if (nums && nums.length >= 2) {
+            nums.forEach(n => { sizesObj[n] = true; });
+          }
+        });
+      }
+
+      // 3. Adultos: rangos numéricos (Talle 1 al 5, 1-5) y números sueltos -> SIEMPRE convertidos a letras S, M, L...
+      if (!isKidsContext) {
+        const adultNumRangeRegex = /(?:talles?\s*:?\s*)?\b([1-9])\s*(?:al|a|-|hasta)\s*([1-9])\b/gi;
+        let am;
+        while ((am = adultNumRangeRegex.exec(sizeLines.join(" "))) !== null) {
+          const start = parseInt(am[1], 10);
+          const end = parseInt(am[2], 10);
+          if (end <= 9 && start < end) {
+            for (let n = start; n <= end; n++) {
+              const letter = TALLE_NUM_TO_LETTER[String(n)];
+              if (letter) sizesObj[letter] = true;
+            }
+          }
+        }
+
+        sizeLines.forEach(sl => {
+          if (!/\b(10|12|14|16)\b/.test(sl)) {
+            const cleanSl = sl.replace(/talles?\s*:?/gi, "");
+            const nums = cleanSl.match(/\b([1-9])\b/g);
+            if (nums) {
+              nums.forEach(n => {
+                const letter = TALLE_NUM_TO_LETTER[n];
+                if (letter) sizesObj[letter] = true;
+              });
+            }
+          }
+        });
+      }
+
+      // 4. Rangos y menciones con letras (S al XXL, S a XL, M al 3XL)
+      const letterRangeRegex = /\b(XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL)\s*(?:al|a|-|hasta)\s*(XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL)\b/gi;
+      let lm;
+      while ((lm = letterRangeRegex.exec(targetText)) !== null) {
+        const i1 = orderedLetters.indexOf(lm[1].toUpperCase());
+        const i2 = orderedLetters.indexOf(lm[2].toUpperCase());
+        if (i1 > -1 && i2 > -1) {
+          for (let i = Math.min(i1, i2); i <= Math.max(i1, i2); i++) {
+            sizesObj[orderedLetters[i]] = true;
+          }
+        }
+      }
+
+      sizeLines.forEach(sl => {
+        const matches = sl.match(/\b(XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL)\b/gi);
+        if (matches) {
+          matches.forEach(m => { sizesObj[m.toUpperCase()] = true; });
+        }
+      });
+
+      // 5. Si no había línea explícita "Talles:", inferirlos desde las líneas de medidas (ej: TALLE 2, 3, 4, 5 -> M, L, XL, XXL)
+      if (!Object.keys(sizesObj).length && measureLines.length) {
+        measureLines.forEach(ml => {
+          const m = ml.match(/^(?:talle\s*)?([1-9]|XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL|4|6|8|10|12|14|16)\s*[:\-]/i);
+          if (m) {
+            const token = m[1].toUpperCase();
+            if (!isKidsContext && TALLE_NUM_TO_LETTER[token]) {
+              sizesObj[TALLE_NUM_TO_LETTER[token]] = true;
+            } else if (isKidsContext && KIDS_SIZES.includes(token)) {
+              sizesObj[token] = true;
+            } else if (orderedLetters.includes(token)) {
+              sizesObj[token] = true;
+            }
+          }
+        });
+      }
+
+      // Fallback si no se detectaron talles explícitos
+      if (!Object.keys(sizesObj).length) {
+        if (isKidsContext) {
+          ["6", "8", "10", "12", "14", "16"].forEach(k => { sizesObj[k] = true; });
+        } else {
+          ["S", "M", "L", "XL", "XXL"].forEach(s => { sizesObj[s] = true; });
+        }
+      }
+
+      // Ordenar las llaves de talles de forma prolija
+      const allOrder = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "6XL", "4", "6", "8", "10", "12", "14", "16", "Único"];
+      const sortedKeys = Object.keys(sizesObj).sort((a, b) => {
+        const ia = allOrder.indexOf(a);
+        const ib = allOrder.indexOf(b);
+        return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+      });
+
+      const orderedSizesObj = {};
+      sortedKeys.forEach(k => { orderedSizesObj[k] = true; });
+
+      let summaryText = "";
+      if (sortedKeys.length === 1 && sortedKeys[0] === "Único") {
+        summaryText = "Talle único";
+      } else if (sortedKeys.length >= 2) {
+        summaryText = `${sortedKeys[0]} al ${sortedKeys[sortedKeys.length - 1]}`;
+      } else {
+        summaryText = sortedKeys.join(", ");
+      }
+
+      return { sizesObj: orderedSizesObj, summaryText };
+    }
+
+    function parsePricesFromLines(lines, markup, defaultDorsalExtra) {
+      const addMarkup = Number(markup || 0);
+      let lisaSupplierPrice = 0;
+      let namedSupplierPrice = 0;
+      let generalSupplierPrice = 0;
+
+      const extractAmount = str => {
+        const m = str.match(/\$?\s*(\d{1,3}(?:[.,]\d{3})+|\d{4,6})/);
+        if (!m) return 0;
+        const val = parseInt(m[1].replace(/[.,]/g, ""), 10);
+        return val >= 1000 ? val : 0;
+      };
+
+      for (let i = 0; i < lines.length; i++) {
+        const clean = stripAllEmojis(lines[i]);
+        const low = clean.toLowerCase();
+        if (!clean || isMeasureDimensionLine(clean)) continue;
+
+        // Ignorar líneas exclusivas de curva que no mencionan mayor/unidad
+        if (low.includes("curva") && !low.includes("mayor") && !low.includes("unidad")) {
+          continue;
+        }
+
+        const nextClean = (i + 1 < lines.length) ? stripAllEmojis(lines[i + 1]) : "";
+        const nextIsPriceOnly = nextClean && !/curva/i.test(nextClean) && /^\$?\s*\d{1,3}(?:[.,]\d{3})+|\$?\s*\d{4,6}$/.test(nextClean);
+
+        // Detectar precio SIN nombre / LISA (mayor/unidad)
+        if (/\b(sin\s+nombre|sin\s+dorsal|lisa)\b/i.test(low)) {
+          const amt = extractAmount(clean) || (nextIsPriceOnly ? extractAmount(nextClean) : 0);
+          if (amt > 0) {
+            lisaSupplierPrice = amt;
+            continue;
+          }
+        }
+
+        // Detectar precio CON nombre / CON dorsal (mayor/unidad)
+        if (/\b(con\s+nombre|con\s+dorsal|estampad[ao])\b/i.test(low)) {
+          const amt = extractAmount(clean) || (nextIsPriceOnly ? extractAmount(nextClean) : 0);
+          if (amt > 0) {
+            namedSupplierPrice = amt;
+            continue;
+          }
+        }
+
+        // Detectar precio general por mayor / unidad
+        if (/\b(mayor|mayorista|unidad|precio|valor)\b/i.test(low)) {
+          const afterKeyword = clean.split(/mayor(?:ista)?|unidad|precio|valor/i).pop() || clean;
+          const amt = extractAmount(afterKeyword) || extractAmount(clean) || (nextIsPriceOnly ? extractAmount(nextClean) : 0);
+          if (amt > 0 && !generalSupplierPrice) {
+            generalSupplierPrice = amt;
+          }
+        }
+      }
+
+      // Fallback si el proveedor puso el monto suelto sin etiqueta
+      if (!lisaSupplierPrice && !namedSupplierPrice && !generalSupplierPrice) {
+        for (const raw of lines) {
+          const clean = stripAllEmojis(raw);
+          if (isMeasureDimensionLine(clean) || /curva/i.test(clean)) continue;
+          const amt = extractAmount(clean);
+          if (amt > 0) {
+            generalSupplierPrice = amt;
+            break;
+          }
+        }
+      }
+
+      const baseSupplier = lisaSupplierPrice || generalSupplierPrice || namedSupplierPrice;
+      const finalBasePrice = baseSupplier > 0 ? baseSupplier + addMarkup : 0;
+
+      // Si el mensaje indicó explícitamente precio con nombre y sin nombre, calcular la diferencia exacta;
+      // si solo indicó un precio único, usar defaultDorsalExtra únicamente cuando tenga lista de dorsales opcionales.
+      let finalNamedPrice = 0;
+      let calculatedDorsalExtra = Number(defaultDorsalExtra || 0);
+
+      if (lisaSupplierPrice > 0 && namedSupplierPrice > 0) {
+        finalNamedPrice = namedSupplierPrice + addMarkup;
+        calculatedDorsalExtra = Math.max(0, finalNamedPrice - finalBasePrice);
+      } else if (namedSupplierPrice > 0 && !lisaSupplierPrice && !generalSupplierPrice) {
+        finalNamedPrice = namedSupplierPrice + addMarkup;
+        calculatedDorsalExtra = 0;
+      } else if (finalBasePrice > 0) {
+        finalNamedPrice = finalBasePrice + calculatedDorsalExtra;
+      }
+
+      return {
+        basePrice: finalBasePrice,
+        namedPrice: finalNamedPrice,
+        dorsalExtra: calculatedDorsalExtra,
+        hasExplicitBoth: Boolean(lisaSupplierPrice > 0 && namedSupplierPrice > 0)
+      };
+    }
+
+    function parseDorsalesFromLines(lines, dorsalExtra) {
+      const dorsalesNames = [];
+      let soloPorPedido = false;
+      let inDorsalBlock = false;
+
+      const isDorsalHeader = low =>
+        /^(?:dorsales?|estampados?|jugadores?|nombres?\s+disponibles?)\b/i.test(low) ||
+        /(?:pod[eé]s\s+pedirl[ao]\s+con\s+los\s+siguientes\s+nombres|disponible\s+con\s+los\s+siguientes\s+nombres|con\s+nombre\s+y\s+n[uú]mero\s+de)/i.test(low);
+
+      for (const rawLine of lines) {
+        const line = stripAllEmojis(rawLine);
+        const low = line.toLowerCase();
+
+        if (isDorsalHeader(low)) {
+          inDorsalBlock = true;
+          if (low.includes("solo por pedido") || low.includes("a pedido")) {
+            soloPorPedido = true;
+          }
+          const afterColon = line.split(/:/).slice(1).join(":");
+          if (afterColon && afterColon.trim()) {
+            const cleanPart = afterColon.replace(/\(?\s*solo\s+por\s+pedido\s*\)?/gi, "").trim();
+            cleanPart.split(/,|\/|\|/).forEach(item => {
+              const t = stripAllEmojis(item);
+              if (t && t.length >= 2 && !isPriceOrCurveLine(t)) dorsalesNames.push(t);
+            });
+            inDorsalBlock = false;
+          }
+          continue;
+        }
+
+        if (inDorsalBlock) {
+          if (!line || /^(medidas|talles|precio|\$|tela|escudo|cuello|bolsillo|cintura|etiqueta|no personalizable|se puede personalizar|publicidad|calidad)/i.test(low) || isMeasureDimensionLine(line) || isPriceOrCurveLine(line)) {
+            inDorsalBlock = false;
+          } else {
+            line.split(/,|\/|\|/).forEach(item => {
+              const t = stripAllEmojis(item);
+              if (t && t.length >= 2 && !isPriceOrCurveLine(t)) dorsalesNames.push(t);
+            });
+          }
+        }
+      }
+
+      const uniqueDorsals = Array.from(new Set(dorsalesNames));
+      if (!uniqueDorsals.length) {
+        return { dorsalesArr: [], formattedBlock: "" };
+      }
+
+      const dorsalesArr = [
+        { name: "Sin nombre", available: true, extraPrice: 0 },
+        ...uniqueDorsals.map(name => ({
+          name,
+          available: true,
+          extraPrice: Number(dorsalExtra || 0)
+        }))
+      ];
+
+      const header = soloPorPedido
+        ? "📌 DORSALES DISPONIBLES (solo por pedido):"
+        : "📌 DORSALES DISPONIBLES:";
+      const formattedBlock = [header, ...uniqueDorsals.map(d => `✨ ${d}`)].join("\n");
+
+      return { dorsalesArr, formattedBlock };
+    }
+
+    function parseMeasuresFromLines(lines, fullText) {
+      const isKidsContext = /\b(ni[ñn]o|ni[ñn]os|infantil|chicos|kids)\b/i.test(fullText);
+      const measureLines = [];
+      let inMeasureBlock = false;
+
+      for (const rawLine of lines) {
+        const line = stripDecorEmojis(rawLine);
+        const low = line.toLowerCase();
+
+        if (/^medidas?\b/i.test(low)) {
+          inMeasureBlock = true;
+          const afterColon = line.split(/:/).slice(1).join(":").trim();
+          if (afterColon && isMeasureDimensionLine(afterColon)) {
+            measureLines.push(afterColon);
+          }
+          continue;
+        }
+
+        if (isMeasureDimensionLine(line)) {
+          inMeasureBlock = true;
+          measureLines.push(line);
+        } else if (inMeasureBlock && (!line || isPriceOrCurveLine(line) || /^(dorsales|talles)/i.test(low))) {
+          inMeasureBlock = false;
+        }
+      }
+
+      if (!measureLines.length) return "";
+
+      let detectedHeaderType = "";
+
+      const formattedRows = measureLines.map(ml => {
+        let sizePrefix = "";
+        let body = ml;
+
+        // Extraer prefijo de talle y convertir números 1..9 a LETRAS (S, M, L, XL, XXL...) cuando es adulto
+        const prefixMatch = body.match(/^(?:talle\s*)?([1-9]|XS|S|M|L|XL|XXL|3XL|4XL|5XL|6XL|4|6|8|10|12|14|16)\s*[:\-]\s*(.+)$/i);
+        if (prefixMatch) {
+          const rawSize = prefixMatch[1].toUpperCase();
+          body = prefixMatch[2].trim();
+          if (!isKidsContext && TALLE_NUM_TO_LETTER[rawSize]) {
+            sizePrefix = `${TALLE_NUM_TO_LETTER[rawSize]}: `;
+          } else {
+            sizePrefix = `${rawSize}: `;
+          }
+        }
+
+        // Caso especial: medidas etiquetadas con cintura reposo, cintura estirada y largo
+        const reposoM = body.match(/cintura\s*reposo\s*(\d+(?:[.,]\d+)?)/i) || body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*cintura\s*reposo/i);
+        const estiradaM = body.match(/cintura\s*estirada\s*(\d+(?:[.,]\d+)?)/i) || body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*cintura\s*estirada/i);
+        const largoM = body.match(/largo(?:\s*total)?\s*(\d+(?:[.,]\d+)?)/i) || body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*largo/i);
+
+        if (reposoM && estiradaM && largoM) {
+          detectedHeaderType = "bottom3";
+          return `📏 ${sizePrefix}${reposoM[1]} cm x ${estiradaM[1]} cm x ${largoM[1]} cm`;
+        }
+
+        // Caso: "50 cm de axila a axila / 72 cm espalda largo" -> "50 cm x 72 cm"
+        const axilaLargoM = body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(?:de\s*)?(?:axila\s*a\s*axila|sisa|t[oó]rax|torax|ancho)\s*[\/\-x]?\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(?:espalda|largo)/i);
+        if (axilaLargoM) {
+          return `📏 ${sizePrefix}${axilaLargoM[1]} cm x ${axilaLargoM[2]} cm`;
+        }
+
+        // Normalizar formato "51x72" o "51 x 72" a "51 cm x 72 cm"
+        body = body
+          .replace(/\.+$/, "")
+          .replace(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*x\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?(?:\s*x\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?)?/gi, (_, a, b, c) => {
+            return c ? `${a} cm x ${b} cm x ${c} cm` : `${a} cm x ${b} cm`;
+          })
+          .replace(/\bCM\b/g, "cm");
+
+        return `📏 ${sizePrefix}${body}`;
+      });
+
+      const isBottom = /\b(short|pantal[oó]n|bermuda|calza)\b/i.test(fullText);
+      const is3Dim = formattedRows.some(r => (r.match(/cm/g) || []).length >= 3);
+      let header = "📌 MEDIDAS (ancho de tórax x largo de espalda):";
+      if (detectedHeaderType === "bottom3" || (isBottom && is3Dim)) {
+        header = "📌 MEDIDAS (ancho cintura reposo x ancho cintura estirada x largo total):";
+      } else if (isBottom) {
+        header = "📌 MEDIDAS (ancho cintura x largo total):";
+      } else if (is3Dim) {
+        header = "📌 MEDIDAS (ancho de tórax x largo de espalda x largo manga):";
+      }
+
+      return [header, ...formattedRows].join("\n");
+    }
+
+    function detectBestTitleLineIndex(cleanedLines) {
+      // 1. Buscar una línea con palabra clave de prenda que no sea ni encabezado promo, ni característica de tela/detalle, ni precio
+      for (let i = 0; i < Math.min(cleanedLines.length, 8); i++) {
+        const stripped = stripAllEmojis(cleanedLines[i]);
+        if (!stripped || PROMO_HEADER_REGEX.test(stripped) || isPriceOrCurveLine(stripped) || isMeasureDimensionLine(stripped)) {
+          continue;
+        }
+        if (MATERIAL_START_REGEX.test(stripped)) continue;
+        if (GARMENT_KEYWORDS_REGEX.test(stripped)) {
+          return i;
+        }
+      }
+
+      // 2. Fallback: primera línea válida que no sea promo, ni precio, ni medida, ni descripción de tela
+      for (let i = 0; i < cleanedLines.length; i++) {
+        const stripped = stripAllEmojis(cleanedLines[i]);
+        if (stripped && !PROMO_HEADER_REGEX.test(stripped) && !isPriceOrCurveLine(stripped) && !isMeasureDimensionLine(stripped) && !MATERIAL_START_REGEX.test(stripped)) {
+          return i;
+        }
+      }
+
+      return 0;
+    }
+
+    function parseSingleProductBlock(blockText, markup, defaultDorsalExtra) {
+      const rawLines = blockText
+        .split(/\r?\n/)
+        .map(l => cleanSupplierText(l))
+        .filter(Boolean);
+
+      if (!rawLines.length) return null;
+
+      const titleLineIdx = detectBestTitleLineIndex(rawLines);
+      const title = normalizeProductTitle(rawLines[titleLineIdx]);
+
+      const fullText = rawLines.join("\n");
+
+      // Regla 6: Producto especial Guiso de lentejas
+      if (/guiso\s+de\s+lentejas/i.test(title)) {
+        return {
+          name: "GUISO DE LENTEJAS",
+          price: 8000,
+          namedPrice: 0,
+          categories: [state.categories[0] || "Accesorios"],
+          sizes: { "Único": true },
+          dorsales: [],
+          description: ""
+        };
+      }
+
+      const priceInfo = parsePricesFromLines(rawLines, markup, defaultDorsalExtra);
+      const { sizesObj, summaryText } = parseSizesFromText(rawLines, fullText);
+      const { dorsalesArr, formattedBlock: dorsalesBlock } = parseDorsalesFromLines(rawLines, priceInfo.dorsalExtra);
+      const measuresBlock = parseMeasuresFromLines(rawLines, fullText);
+      const categories = inferCategoriesFromText(title, fullText);
+
+      // Extraer características limpias (SIN título, SIN emoticones rotos/duplicados, SIN precios ni curva)
+      const featureBullets = [];
+      let hasPersonalizableInfo = false;
+      let inSkipSection = false;
+
+      const isDorsalHeader = low =>
+        /^(?:dorsales?|estampados?|jugadores?|nombres?\s+disponibles?)\b/i.test(low) ||
+        /(?:pod[eé]s\s+pedirl[ao]\s+con\s+los\s+siguientes\s+nombres|disponible\s+con\s+los\s+siguientes\s+nombres|con\s+nombre\s+y\s+n[uú]mero\s+de)/i.test(low);
+
+      for (let i = 0; i < rawLines.length; i++) {
+        if (i === titleLineIdx) continue;
+
+        const clean = stripAllEmojis(rawLines[i]).replace(/\*+/g, "").trim();
+        const low = clean.toLowerCase();
+
+        if (!clean) continue;
+        if (PROMO_HEADER_REGEX.test(clean)) continue;
+
+        if (isDorsalHeader(low) || /^medidas?\b/i.test(low)) {
+          inSkipSection = true;
+          continue;
+        }
+        if (inSkipSection) {
+          if (isMeasureDimensionLine(clean) || (!low.includes(":") && clean.split(" ").length <= 4 && !/tela|escudo|cuello|bolsillo|cintura|etiqueta|personalizable|color|anticipaci|ruedo|cord[oó]n|publicidad/i.test(low))) {
+            continue;
+          } else {
+            inSkipSection = false;
+          }
+        }
+
+        // Excluir cualquier línea de precio, curva, talles o medidas
+        if (isPriceOrCurveLine(clean)) continue;
+        if (/^talles?\b/i.test(low)) continue;
+        if (isMeasureDimensionLine(clean)) continue;
+        if (/no\s+(?:incluye|viene|hay)\s+talle/i.test(low)) continue;
+
+        if (/personalizable/i.test(low)) {
+          hasPersonalizableInfo = true;
+        }
+
+        featureBullets.push(`📌 ${clean}`);
+      }
+
+      if (!hasPersonalizableInfo && /no\s+personalizable/i.test(fullText)) {
+        featureBullets.push("📌 No personalizable");
+      }
+
+      const descSections = [
+        `📌 Talles: ${summaryText}`,
+        ...featureBullets
+      ];
+
+      if (dorsalesBlock) {
+        descSections.push("", dorsalesBlock);
+      }
+      if (measuresBlock) {
+        descSections.push("", measuresBlock);
+      }
+
+      return {
+        name: title,
+        price: priceInfo.basePrice,
+        namedPrice: dorsalesArr.length ? priceInfo.namedPrice : 0,
+        dorsalExtra: dorsalesArr.length ? priceInfo.dorsalExtra : 0,
+        categories,
+        sizes: sizesObj,
+        dorsales: dorsalesArr,
+        description: descSections.join("\n")
+      };
+    }
+
+    function runCamiroImporter() {
+      const raw = (state.importerRawText || "").trim();
+      if (!raw) {
+        showToast("Pegá primero la información del producto");
+        return;
+      }
+
+      // Solo dividir en múltiples productos si el usuario pone explícitamente "---", "===" o "***"
+      const blocks = raw
+        .split(/\n\s*(?:-{3,}|={3,}|\*{3,})\s*\n/)
+        .map(b => b.trim())
+        .filter(Boolean);
+
+      const parsed = blocks
+        .map(b => parseSingleProductBlock(b, state.importerMarkup, state.importerDorsalExtra))
+        .filter(Boolean);
+
+      if (!parsed.length) {
+        showToast("No se pudo interpretar el texto");
+        return;
+      }
+
+      state.importerParsedItems = parsed;
+      renderAdminImporterTab(document.getElementById("adminTabContent"));
+      showToast(`${parsed.length} ${parsed.length === 1 ? 'producto transformado' : 'productos transformados'} al Formato CAMIROSTORE`);
+    }
+
+    function loadParsedItemIntoForm(idx) {
+      const item = state.importerParsedItems[idx];
+      if (!item) return;
+
+      state.editingProductId = null;
+      state.formPrefill = {
+        name: item.name,
+        price: item.price || "",
+        oldPrice: null,
+        badge: "NUEVO",
+        description: item.description
+      };
+      state.draftPhotos = [];
+      state.draftCategories = [...item.categories];
+      state.draftSizes = { ...item.sizes };
+      state.draftDorsales = item.dorsales.map(d => ({ ...d }));
+
+      const prodTabBtn = document.querySelector('.admin-tab[data-tab="products"]');
+      switchAdminTab("products", prodTabBtn);
+
+      setTimeout(() => {
+        const photoArea = document.querySelector(".photo-upload-area");
+        if (photoArea) photoArea.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 100);
+
+      showToast("Cargado en el formulario: ¡agregá las fotos y publicá!");
+    }
+
+    async function publishParsedItemDirectly(idx) {
+      const item = state.importerParsedItems[idx];
+      if (!item) return;
+      if (!item.price) {
+        showToast("Este producto no tiene precio detectado; editalo antes de publicar");
+        return;
+      }
+
+      const productObj = {
+        id: "prod-" + Date.now() + "-" + idx,
+        name: item.name,
+        category: item.categories[0] || "Camisetas",
+        categories: [...item.categories],
+        price: Number(item.price),
+        oldPrice: null,
+        badge: "NUEVO",
+        description: item.description,
+        sizes: { ...item.sizes },
+        dorsales: item.dorsales.map(d => ({ ...d })),
+        images: []
+      };
+
+      state.products.unshift(productObj);
+      state.importerParsedItems.splice(idx, 1);
+      await saveStoreToCloud();
+      renderCategories();
+      renderCatalog();
+      renderAdminImporterTab(document.getElementById("adminTabContent"));
+      showToast("Producto publicado (podés agregarle fotos desde Editar)");
+    }
+
+    function toggleParsedItemCategory(idx, cat) {
+      const item = state.importerParsedItems[idx];
+      if (!item) return;
+      const cIdx = item.categories.indexOf(cat);
+      if (cIdx > -1) {
+        if (item.categories.length === 1) return;
+        item.categories.splice(cIdx, 1);
+      } else {
+        item.categories.push(cat);
+      }
+      renderAdminImporterTab(document.getElementById("adminTabContent"));
+    }
+
+    function renderAdminImporterTab(container) {
+      const catOptions = state.categories.length ? state.categories : DEFAULT_CATEGORIES;
+
+      container.innerHTML = `
+        <div style="background:var(--surface); border:1.5px solid #000; border-radius:12px; padding:16px; margin-bottom:18px;">
+          <h4 style="font-size:15px; font-weight:900; margin-bottom:4px;">⚡ CARGAR PRODUCTOS DESDE TEXTO (FORMATO CAMIROSTORE)</h4>
+          <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
+            Pegá el texto del proveedor. Se calcula automáticamente el <strong>precio mayor + $${Number(state.importerMarkup).toLocaleString("es-AR")}</strong>, los <strong>dorsales (+$${Number(state.importerDorsalExtra).toLocaleString("es-AR")} c/u, Lisa $0)</strong>, talles, medidas y categorías. Si pegás varios productos, separalos con <strong>---</strong>.
+          </p>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+            <div class="form-group" style="margin:0;">
+              <label>Suma sobre precio mayorista ($)</label>
+              <input type="number" value="${state.importerMarkup}" oninput="state.importerMarkup=Number(this.value||0)" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label>Recargo por dorsal con nombre ($)</label>
+              <input type="number" value="${state.importerDorsalExtra}" oninput="state.importerDorsalExtra=Number(this.value||0)" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Texto del proveedor *</label>
+            <textarea id="importerTextarea" rows="7" placeholder="Pegá acá la info del producto (nombre, tela, talles 1 al 5, dorsales, medidas, precio mayor...)..." oninput="state.importerRawText=this.value">${escapeAttr(state.importerRawText)}</textarea>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-primary" style="flex:2; min-width:200px;" onclick="runCamiroImporter()">
+              Transformar al Formato CAMIROSTORE
+            </button>
+            ${state.importerRawText ? `
+              <button type="button" class="btn-secondary" style="flex:1;" onclick="state.importerRawText=''; state.importerParsedItems=[]; renderAdminImporterTab(document.getElementById('adminTabContent'))">
+                Limpiar
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        ${state.importerParsedItems.length ? `
+          <h4 style="font-size:14px; font-weight:900; margin-bottom:10px;">
+            RESULTADO LISTO PARA CARGAR (${state.importerParsedItems.length})
+          </h4>
+          ${state.importerParsedItems.map((item, idx) => `
+            <div style="border:1.5px solid #000; border-radius:11px; padding:14px; margin-bottom:14px; background:#fff;">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                <div>
+                  <div style="font-size:15px; font-weight:900;">${escapeAttr(item.name)}</div>
+                  <div style="font-size:13px; font-weight:800; color:var(--success);">
+                    ${item.dorsales.length
+                      ? `Sin dorsal (Lisa): ${item.price ? formatARS(item.price) : 'No detectado'} · Con dorsal: ${formatARS(item.namedPrice)}`
+                      : `Precio final: ${item.price ? formatARS(item.price) : 'No detectado'}`
+                    }
+                  </div>
+                </div>
+                <button type="button" class="copy-pill" data-desc="${escapeAttr(item.description)}" onclick="copyText(this.dataset.desc)">
+                  Copiar texto CAMIROSTORE
+                </button>
+              </div>
+
+              <div style="margin-bottom:8px;">
+                <span style="font-size:11px; font-weight:800; color:var(--muted); display:block; margin-bottom:4px;">Categorías detectadas (tocá para ajustar):</span>
+                <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                  ${catOptions.map(c => {
+                    const active = item.categories.includes(c);
+                    return `<button type="button" class="size-btn ${active ? 'selected' : ''}" style="height:30px; font-size:11px;" data-cat="${escapeAttr(c)}" onclick="toggleParsedItemCategory(${idx}, this.dataset.cat)">${active ? '✓ ' : ''}${escapeAttr(c)}</button>`;
+                  }).join("")}
+                </div>
+              </div>
+
+              <div style="font-size:11px; color:#333; margin-bottom:8px;">
+                <strong>Talles activos:</strong> ${Object.keys(item.sizes).join(", ")}
+                ${item.dorsales.length ? `<br/><strong>Dorsales cargados:</strong> ${item.dorsales.map(d => `${escapeAttr(d.name)} (+${formatARS(d.extraPrice)})`).join(" · ")}` : ''}
+              </div>
+
+              <pre style="background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px; font-family:inherit; font-size:12px; white-space:pre-wrap; margin-bottom:10px;">${escapeAttr(item.description)}</pre>
+
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn-primary" style="flex:2; min-width:200px;" onclick="loadParsedItemIntoForm(${idx})">
+                  Cargar en formulario y agregar fotos →
+                </button>
+                <button type="button" class="btn-secondary" style="flex:1; min-width:150px;" onclick="publishParsedItemDirectly(${idx})">
+                  Publicar ya (sin fotos)
+                </button>
+              </div>
+            </div>
+          `).join("")}
+        ` : ''}
+      `;
+    }
+
+    // =========================================================================
+    // TAB: PRODUCTOS (ALTA, EDICIÓN, DUPLICADO, TALLES NIÑOS/ADULTOS, MASIVO)
+    // =========================================================================
     function resetProductForm() {
       state.editingProductId = null;
       state.formPrefill = null;
       state.draftPhotos = [];
-      state.draftCategories = state.categories.length ? [state.categories[0]] : [DEFAULT_CATEGORIES[0]];
+      state.draftCategories = [state.categories[0] || "Camisetas"];
       state.draftSizes = { S: true, M: true, L: true, XL: true, XXL: false };
       state.draftDorsales = [];
-      state.confirmDeleteProdId = null;
     }
 
-    function renderDraftCategoriesHtml() {
-      const allOptions = [...(state.categories.length ? state.categories : DEFAULT_CATEGORIES)];
-      state.draftCategories.forEach(c => {
-        if (c && !allOptions.includes(c)) allOptions.push(c);
+    function resetBulkEditState() {
+      state.bulkEditOpen = false;
+      state.confirmBulkDelete = false;
+      state.bulkEdit = {
+        nameMode: "none",
+        nameVal1: "",
+        nameVal2: "",
+        catMode: "none",
+        cats: [],
+        priceMode: "none",
+        priceVal: "",
+        oldPriceMode: "none",
+        oldPriceVal: "",
+        badgeMode: "none",
+        sizeMode: "none",
+        sizes: {},
+        dorsalMode: "none",
+        dorsalName: "",
+        dorsalExtra: "0",
+        dorsalAvail: true,
+        dorsalList: [],
+        descMode: "none",
+        descVal: ""
+      };
+    }
+
+    function getFilteredAdminProducts() {
+      return state.products.filter(p => {
+        const cats = getProductCategories(p);
+        const matchCat = state.adminProdCatFilter === "Todos" || cats.includes(state.adminProdCatFilter);
+        const q = (state.adminProdSearch || "").toLowerCase().trim();
+        const matchQ = !q || p.name.toLowerCase().includes(q) || cats.some(c => c.toLowerCase().includes(q));
+        return matchCat && matchQ;
       });
-      return allOptions.map(cat => {
-        const active = state.draftCategories.includes(cat);
-        return `<button type="button" class="size-btn ${active ? 'selected' : ''}" style="height:36px; font-size:12px;" data-cat="${escapeAttr(cat)}" onclick="toggleDraftCategory(this.dataset.cat)">${active ? '✓ ' : ''}${escapeAttr(cat)}</button>`;
-      }).join("");
+    }
+
+    function renderAdminProductsTab(container) {
+      const isEditing = Boolean(state.editingProductId);
+      const isDuplicating = Boolean(!isEditing && state.formPrefill);
+      const editProd = isEditing
+        ? state.products.find(p => p.id === state.editingProductId)
+        : state.formPrefill;
+
+      const catOptions = state.categories.length ? state.categories : DEFAULT_CATEGORIES;
+      if (!state.draftCategories.length && catOptions.length) {
+        state.draftCategories = [catOptions[0]];
+      }
+
+      const customSizes = Object.keys(state.draftSizes).filter(k => !ALL_PRESET_SIZES.includes(k));
+      const filteredList = getFilteredAdminProducts();
+      const selectedCount = state.bulkSelectedIds.length;
+
+      container.innerHTML = `
+        <div style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:20px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+            <h4 style="font-size:15px; font-weight:900;">
+              ${isEditing ? 'EDITAR PRODUCTO' : (isDuplicating ? 'DUPLICAR / CARGAR PRENDA' : '+ AGREGAR NUEVO PRODUCTO')}
+            </h4>
+            ${(isEditing || isDuplicating) ? `
+              <button type="button" class="btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="resetProductForm(); renderAdminProductsTab(document.getElementById('adminTabContent'))">
+                Cancelar
+              </button>
+            ` : ''}
+          </div>
+
+          <div class="form-group">
+            <label>Nombre de la prenda *</label>
+            <input type="text" id="admProdName" placeholder="Ej: Camiseta Titular AFA 2026" value="${editProd ? escapeAttr(editProd.name) : ''}" />
+          </div>
+
+          <div class="form-group">
+            <label>Categorías (podés marcar una o varias)</label>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;" id="admCatsRow">
+              ${catOptions.map(c => {
+                const active = state.draftCategories.includes(c);
+                return `<button type="button" class="size-btn ${active ? 'selected' : ''}" style="height:34px; font-size:12px;" data-cat="${escapeAttr(c)}" onclick="toggleDraftCategory(this.dataset.cat)">${active ? '✓ ' : ''}${escapeAttr(c)}</button>`;
+              }).join("")}
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px;">
+            <div class="form-group">
+              <label>Precio base / Lisa ($) *</label>
+              <input type="number" id="admProdPrice" placeholder="35000" value="${editProd && editProd.price ? editProd.price : ''}" />
+            </div>
+            <div class="form-group">
+              <label>Precio tachado (opcional)</label>
+              <input type="number" id="admProdOldPrice" placeholder="42000" value="${editProd && editProd.oldPrice ? editProd.oldPrice : ''}" />
+            </div>
+            <div class="form-group">
+              <label>Etiqueta destacada</label>
+              <select id="admProdBadge">
+                <option value="" ${!editProd || !editProd.badge ? 'selected' : ''}>Ninguna</option>
+                <option value="NUEVO" ${editProd && editProd.badge === 'NUEVO' ? 'selected' : ''}>NUEVO</option>
+                <option value="PROMO" ${editProd && editProd.badge === 'PROMO' ? 'selected' : ''}>PROMO</option>
+                <option value="ÚLTIMOS" ${editProd && editProd.badge === 'ÚLTIMOS' ? 'selected' : ''}>ÚLTIMOS</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Subida de fotos desde galería -->
+          <div class="form-group">
+            <label>Fotos del producto (podés elegir varias desde tu galería)</label>
+            <div class="photo-upload-area" onclick="document.getElementById('admPhotoInput').click()">
+              <strong style="font-size:13px;">Tocá acá para subir fotos desde tu galería</strong>
+              <p style="font-size:11px; color:var(--muted); margin-top:2px;">Se comprimen automáticamente para cargar rápido</p>
+              <input type="file" id="admPhotoInput" accept="image/*" multiple style="display:none;" onchange="handlePhotoUpload(event)" />
+            </div>
+            <div class="photo-previews" id="admPhotoPreviews">
+              ${renderDraftPhotosHtml()}
+            </div>
+          </div>
+
+          <!-- Talles Adultos y Niños -->
+          <div class="form-group">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label style="margin:0;">Talles (1 toque: En stock · 2 toques: Sin stock · 3 toques: No aplica)</label>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn-secondary" style="padding:4px 9px; font-size:11px;" onclick="applySizePreset('adult')">Adulto S-XXL</button>
+                <button type="button" class="btn-secondary" style="padding:4px 9px; font-size:11px;" onclick="applySizePreset('kids')">Niños 4-16</button>
+              </div>
+            </div>
+
+            <div style="font-size:11px; font-weight:700; color:var(--muted); margin-bottom:4px;">Adultos:</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+              ${ADULT_SIZES.map(sz => renderAdminSizeButton(sz)).join("")}
+            </div>
+
+            <div style="font-size:11px; font-weight:700; color:var(--muted); margin-bottom:4px;">Niños:</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+              ${KIDS_SIZES.map(sz => renderAdminSizeButton(sz)).join("")}
+            </div>
+
+            ${customSizes.length ? `
+              <div style="font-size:11px; font-weight:700; color:var(--muted); margin-bottom:4px;">Otros talles:</div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+                ${customSizes.map(sz => renderAdminSizeButton(sz)).join("")}
+              </div>
+            ` : ''}
+
+            <div style="display:flex; gap:6px; max-width:260px;">
+              <input type="text" id="admCustomSizeInput" placeholder="Otro talle (ej: 3XL)" style="padding:6px 10px; font-size:12px;" onkeyup="if(event.key==='Enter') addCustomDraftSize()" />
+              <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="addCustomDraftSize()">+ Talle</button>
+            </div>
+          </div>
+
+          <!-- Dorsales con recargo -->
+          <div class="form-group">
+            <label>Dorsales / Estampados disponibles (opcional · con diferencia de precio)</label>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+              <input type="text" id="admDorsalName" placeholder="Ej: Lisa (sin dorsal) o 10 MESSI" style="flex:2; min-width:160px;" onkeyup="if(event.key==='Enter') addDraftDorsal()" />
+              <input type="number" id="admDorsalExtra" placeholder="Recargo $ (ej: 2000)" style="flex:1; min-width:120px;" onkeyup="if(event.key==='Enter') addDraftDorsal()" />
+              <button type="button" class="btn-secondary" style="padding:8px 12px;" onclick="addDraftDorsal()">+ Agregar dorsal</button>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              ${state.draftDorsales.map((d, idx) => `
+                <div style="display:inline-flex; align-items:center; gap:6px; padding:5px 9px; border-radius:8px; border:1.5px solid ${d.available ? '#000' : '#ccc'}; background:${d.available ? '#fff' : '#f5f5f5'}; font-size:12px;">
+                  <button type="button" style="border:none; background:none; font-weight:800; cursor:pointer; text-decoration:${d.available ? 'none' : 'line-through'};" onclick="toggleDraftDorsalAvail(${idx})">
+                    ${escapeAttr(d.name)}
+                  </button>
+                  <span style="color:var(--muted);">+$</span>
+                  <input type="number" value="${Number(d.extraPrice || 0)}" style="width:68px; padding:2px 5px; font-size:11px; border:1px solid var(--border); border-radius:5px;" onchange="updateDraftDorsalExtra(${idx}, this.value)" />
+                  <button type="button" style="border:none; background:none; color:var(--danger); font-weight:900; cursor:pointer;" onclick="removeDraftDorsal(${idx})">&times;</button>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Descripción / Características y Medidas (Formato CAMIROSTORE)</label>
+            <textarea id="admProdDesc" rows="5" placeholder="Pegá o escribí los detalles de tela, escudo, medidas...">${editProd && editProd.description ? escapeAttr(editProd.description) : ''}</textarea>
+          </div>
+
+          <button type="button" class="btn-primary" id="saveProdBtn" onclick="saveAdminProduct()">
+            ${isEditing ? 'Guardar cambios del producto' : 'Publicar producto en la tienda'}
+          </button>
+        </div>
+
+        <!-- CATÁLOGO ACTUAL + EDICIÓN MASIVA -->
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <h4 style="font-size:14px; font-weight:900;">CATÁLOGO ACTUAL (${filteredList.length} de ${state.products.length})</h4>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="toggleBulkSelectAllVisible()">
+              ${filteredList.length && filteredList.every(p => state.bulkSelectedIds.includes(p.id)) ? 'Deseleccionar visibles' : 'Seleccionar visibles'}
+            </button>
+            ${selectedCount > 0 ? `
+              <button type="button" class="btn-primary" style="width:auto; padding:7px 12px; font-size:12px;" onclick="openBulkEditModal()">
+                Editar masivamente (${selectedCount})
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 2fr 1fr; gap:8px; margin-bottom:12px;">
+          <input type="text" placeholder="Filtrar catálogo por nombre..." value="${escapeAttr(state.adminProdSearch)}" oninput="state.adminProdSearch=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))" style="padding:8px 11px; border:1px solid var(--border); border-radius:8px; font-size:13px;" />
+          <select onchange="state.adminProdCatFilter=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))" style="padding:8px 11px; border:1px solid var(--border); border-radius:8px; font-size:13px;">
+            <option value="Todos" ${state.adminProdCatFilter === 'Todos' ? 'selected' : ''}>Todas las categorías</option>
+            ${catOptions.map(c => `<option value="${escapeAttr(c)}" ${state.adminProdCatFilter === c ? 'selected' : ''}>${escapeAttr(c)}</option>`).join("")}
+          </select>
+        </div>
+
+        ${state.bulkEditOpen && selectedCount > 0 ? renderBulkEditPanelHtml(catOptions, selectedCount) : ''}
+
+        <div>
+          ${filteredList.map(p => {
+            const isChecked = state.bulkSelectedIds.includes(p.id);
+            const isConfirmDel = state.confirmDeleteProdId === p.id;
+            return `
+              <div class="admin-prod-row" style="${isChecked ? 'border-color:#000; background:#fafafa;' : ''}">
+                <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                  <input type="checkbox" ${isChecked ? 'checked' : ''} data-id="${escapeAttr(p.id)}" onchange="toggleBulkSelect(this.dataset.id)" style="width:17px; height:17px; cursor:pointer; flex-shrink:0;" />
+                  <img src="${(p.images && p.images[0]) || generatePlaceholderSvg(p.name, '')}" />
+                  <div style="min-width:0;">
+                    <div style="font-size:13px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeAttr(p.name)}</div>
+                    <div style="font-size:11px; color:var(--muted);">${escapeAttr(getProductCategories(p).join(", "))} · <strong style="color:#000;">${formatARS(p.price)}</strong></div>
+                  </div>
+                </div>
+                <div style="display:flex; gap:5px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
+                  <button type="button" class="btn-secondary" style="padding:5px 9px; font-size:11px;" data-id="${escapeAttr(p.id)}" onclick="duplicateAdminProduct(this.dataset.id)">Duplicar</button>
+                  <button type="button" class="btn-secondary" style="padding:5px 9px; font-size:11px;" data-id="${escapeAttr(p.id)}" onclick="startEditProduct(this.dataset.id)">Editar</button>
+                  ${isConfirmDel ? `
+                    <button type="button" class="btn-primary" style="width:auto; padding:5px 9px; font-size:11px; background:var(--danger);" data-id="${escapeAttr(p.id)}" onclick="confirmDeleteProduct(this.dataset.id)">Confirmar</button>
+                    <button type="button" class="btn-secondary" style="padding:5px 8px; font-size:11px;" onclick="state.confirmDeleteProdId=null; renderAdminProductsTab(document.getElementById('adminTabContent'))">No</button>
+                  ` : `
+                    <button type="button" class="btn-secondary" style="padding:5px 9px; font-size:11px; border-color:var(--danger); color:var(--danger);" data-id="${escapeAttr(p.id)}" onclick="requestDeleteProduct(this.dataset.id)">Borrar</button>
+                  `}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    function renderAdminSizeButton(sz) {
+      const val = state.draftSizes[sz];
+      let cls = "size-btn";
+      let label = sz;
+      if (val === true) {
+        cls += " selected";
+        label = `✓ ${sz}`;
+      } else if (val === false) {
+        cls += " soldout-state";
+      }
+      return `<button type="button" class="${cls}" style="height:34px; font-size:12px;" data-sz="${escapeAttr(sz)}" onclick="cycleDraftSize(this.dataset.sz)">${escapeAttr(label)}</button>`;
+    }
+
+    function cycleDraftSize(sz) {
+      const cur = state.draftSizes[sz];
+      if (cur === undefined) {
+        state.draftSizes[sz] = true;
+      } else if (cur === true) {
+        state.draftSizes[sz] = false;
+      } else {
+        delete state.draftSizes[sz];
+      }
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function applySizePreset(type) {
+      const next = {};
+      if (type === "adult") {
+        ["S", "M", "L", "XL", "XXL"].forEach(s => { next[s] = true; });
+      } else {
+        KIDS_SIZES.forEach(k => { next[k] = true; });
+      }
+      state.draftSizes = next;
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function addCustomDraftSize() {
+      const inp = document.getElementById("admCustomSizeInput");
+      const val = (inp.value || "").trim().toUpperCase();
+      if (!val) return;
+      state.draftSizes[val] = true;
+      inp.value = "";
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
     }
 
     function toggleDraftCategory(cat) {
       const idx = state.draftCategories.indexOf(cat);
       if (idx > -1) {
+        if (state.draftCategories.length === 1) {
+          showToast("Dejá al menos una categoría seleccionada");
+          return;
+        }
         state.draftCategories.splice(idx, 1);
       } else {
         state.draftCategories.push(cat);
       }
-      const wrap = document.getElementById("admProdCatsWrap");
-      if (wrap) wrap.innerHTML = renderDraftCategoriesHtml();
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function addDraftDorsal() {
+      const nameInp = document.getElementById("admDorsalName");
+      const extraInp = document.getElementById("admDorsalExtra");
+      const name = (nameInp.value || "").trim();
+      const extraPrice = Number(extraInp.value || 0);
+      if (!name) {
+        showToast("Escribí el nombre o número del dorsal");
+        return;
+      }
+      state.draftDorsales.push({ name, available: true, extraPrice });
+      nameInp.value = "";
+      extraInp.value = "";
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function removeDraftDorsal(idx) {
+      state.draftDorsales.splice(idx, 1);
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function toggleDraftDorsalAvail(idx) {
+      state.draftDorsales[idx].available = !state.draftDorsales[idx].available;
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function updateDraftDorsalExtra(idx, val) {
+      state.draftDorsales[idx].extraPrice = Number(val || 0);
     }
 
     function renderDraftPhotosHtml() {
       return state.draftPhotos.map((src, idx) => `
         <div class="photo-prev-item">
-          <img src="${src}" />
+          <img src="${src}" alt="Foto ${idx + 1}" />
           <button type="button" onclick="removeDraftPhoto(${idx})">&times;</button>
         </div>
       `).join("");
@@ -2854,7 +4030,7 @@
       const files = Array.from(event.target.files || []);
       if (!files.length) return;
 
-      showToast("Procesando fotos...");
+      showToast("Optimizando fotos...");
       for (const file of files) {
         try {
           const compressedDataUrl = await compressImageFile(file, 720, 0.72);
@@ -2866,7 +4042,7 @@
       const wrap = document.getElementById("admPhotoPreviews");
       if (wrap) wrap.innerHTML = renderDraftPhotosHtml();
       event.target.value = "";
-      showToast("Fotos listas");
+      showToast("Fotos cargadas");
     }
 
     function compressImageFile(file, maxDim, quality) {
@@ -2901,260 +4077,6 @@
       });
     }
 
-    function renderDraftSizesAdminHtml() {
-      const renderBtn = sz => {
-        const hasKey = Object.prototype.hasOwnProperty.call(state.draftSizes, sz);
-        const val = state.draftSizes[sz];
-        let cls = "size-btn";
-        let label = escapeAttr(sz);
-        if (hasKey && val === true) {
-          cls += " selected";
-        } else if (hasKey && val === false) {
-          cls += " soldout-state";
-          label += " (sin stock)";
-        }
-        return `<button type="button" class="${cls}" style="height:36px; font-size:12px;" data-sz="${escapeAttr(sz)}" onclick="cycleDraftSize(this.dataset.sz)">${label}</button>`;
-      };
-
-      const extraKeys = Object.keys(state.draftSizes).filter(k => !ALL_PRESET_SIZES.includes(k));
-
-      return `
-        <div style="margin-bottom:10px;">
-          <div style="font-size:11px; font-weight:800; color:var(--muted); margin-bottom:5px; text-transform:uppercase;">Adultos</div>
-          <div style="display:flex; flex-wrap:wrap; gap:6px;">
-            ${ADULT_SIZES.map(renderBtn).join("")}
-          </div>
-        </div>
-        <div style="margin-bottom:10px;">
-          <div style="font-size:11px; font-weight:800; color:var(--muted); margin-bottom:5px; text-transform:uppercase;">Niños (4 al 16)</div>
-          <div style="display:flex; flex-wrap:wrap; gap:6px;">
-            ${KIDS_SIZES.map(renderBtn).join("")}
-          </div>
-        </div>
-        ${extraKeys.length ? `
-          <div style="margin-bottom:10px;">
-            <div style="font-size:11px; font-weight:800; color:var(--muted); margin-bottom:5px; text-transform:uppercase;">Otros talles</div>
-            <div style="display:flex; flex-wrap:wrap; gap:6px;">
-              ${extraKeys.map(renderBtn).join("")}
-            </div>
-          </div>
-        ` : ''}
-        <div style="display:flex; gap:6px; margin-top:8px;">
-          <input type="text" id="customSizeInput" placeholder="Otro talle (ej: 3XL, 18)" style="flex:1; padding:7px 10px; border:1px solid var(--border); border-radius:7px; font-size:12px;" onkeyup="if(event.key==='Enter'){event.preventDefault(); addCustomDraftSize();}" />
-          <button type="button" class="btn-secondary" style="padding:7px 12px; font-size:12px;" onclick="addCustomDraftSize()">+ Agregar talle</button>
-        </div>
-      `;
-    }
-
-    function cycleDraftSize(sz) {
-      const hasKey = Object.prototype.hasOwnProperty.call(state.draftSizes, sz);
-      if (!hasKey) {
-        state.draftSizes[sz] = true;
-      } else if (state.draftSizes[sz] === true) {
-        state.draftSizes[sz] = false;
-      } else {
-        delete state.draftSizes[sz];
-      }
-      const wrap = document.getElementById("admSizesWrap");
-      if (wrap) wrap.innerHTML = renderDraftSizesAdminHtml();
-    }
-
-    function applySizePreset(preset) {
-      state.draftSizes = {};
-      if (preset === "adult") {
-        ADULT_SIZES.slice(0, 5).forEach(sz => { state.draftSizes[sz] = true; });
-      } else if (preset === "kids") {
-        KIDS_SIZES.forEach(sz => { state.draftSizes[sz] = true; });
-      }
-      const wrap = document.getElementById("admSizesWrap");
-      if (wrap) wrap.innerHTML = renderDraftSizesAdminHtml();
-    }
-
-    function addCustomDraftSize() {
-      const input = document.getElementById("customSizeInput");
-      const val = input ? input.value.trim().toUpperCase() : "";
-      if (!val) return;
-      state.draftSizes[val] = true;
-      const wrap = document.getElementById("admSizesWrap");
-      if (wrap) wrap.innerHTML = renderDraftSizesAdminHtml();
-    }
-
-    function renderDraftDorsalesHtml() {
-      if (!state.draftDorsales.length) {
-        return `<span style="font-size:12px; color:var(--muted);">Sin dorsales cargados (el cliente compra la prenda estándar al precio base).</span>`;
-      }
-      return state.draftDorsales.map((d, idx) => {
-        const extra = Number(d.extraPrice || 0);
-        return `
-          <div style="display:flex; align-items:center; gap:6px; border:1.5px solid ${d.available ? '#000' : '#ccc'}; background:${d.available ? '#fff' : '#f4f4f4'}; padding:5px 9px; border-radius:8px; font-size:12px;">
-            <button type="button" onclick="toggleDraftDorsal(${idx})" style="background:none; border:none; font-weight:800; cursor:pointer; text-decoration:${d.available ? 'none' : 'line-through'}; color:${d.available ? '#000' : '#888'};">
-              ${escapeAttr(d.name)}
-            </button>
-            <span style="font-size:11px; color:var(--muted);">+$</span>
-            <input type="number" value="${extra}" min="0" style="width:72px; padding:3px 6px; border:1px solid var(--border); border-radius:5px; font-size:11px; font-weight:700;" onchange="updateDraftDorsalPrice(${idx}, this.value)" title="Recargo adicional por este dorsal" />
-            <button type="button" onclick="removeDraftDorsal(${idx})" style="background:none; border:none; color:var(--danger); font-weight:900; cursor:pointer; font-size:14px;">&times;</button>
-          </div>
-        `;
-      }).join("");
-    }
-
-    function addDraftDorsal() {
-      const nameInput = document.getElementById("newDorsalInput");
-      const extraInput = document.getElementById("newDorsalExtraInput");
-      const val = nameInput ? nameInput.value.trim() : "";
-      const extraVal = extraInput && extraInput.value !== "" ? Number(extraInput.value) : 0;
-      if (!val) return;
-      state.draftDorsales.push({ name: val, available: true, extraPrice: extraVal });
-      nameInput.value = "";
-      if (extraInput) extraInput.value = "";
-      const wrap = document.getElementById("admDorsalesList");
-      if (wrap) wrap.innerHTML = renderDraftDorsalesHtml();
-    }
-
-    function updateDraftDorsalPrice(idx, val) {
-      if (state.draftDorsales[idx]) {
-        state.draftDorsales[idx].extraPrice = Math.max(0, Number(val || 0));
-      }
-    }
-
-    function toggleDraftDorsal(idx) {
-      state.draftDorsales[idx].available = !state.draftDorsales[idx].available;
-      const wrap = document.getElementById("admDorsalesList");
-      if (wrap) wrap.innerHTML = renderDraftDorsalesHtml();
-    }
-
-    function removeDraftDorsal(idx) {
-      state.draftDorsales.splice(idx, 1);
-      const wrap = document.getElementById("admDorsalesList");
-      if (wrap) wrap.innerHTML = renderDraftDorsalesHtml();
-    }
-
-    function renderAdminProductsTab(container) {
-      const isEditing = Boolean(state.editingProductId);
-      const isDuplicating = Boolean(!isEditing && state.formPrefill);
-      const editProd = isEditing
-        ? state.products.find(p => p.id === state.editingProductId)
-        : state.formPrefill;
-
-      container.innerHTML = `
-        <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:20px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-            <h4 style="font-size:15px; font-weight:900;">
-              ${isEditing ? 'EDITAR PRODUCTO' : (isDuplicating ? 'DUPLICAR PRODUCTO (NUEVA PRENDA)' : '+ AGREGAR NUEVO PRODUCTO')}
-            </h4>
-            ${(isEditing || isDuplicating) ? `<button type="button" class="btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="resetProductForm(); renderAdminProductsTab(document.getElementById('adminTabContent'))">Cancelar</button>` : ''}
-          </div>
-
-          <div class="form-group">
-            <label>Nombre de la prenda *</label>
-            <input type="text" id="admProdName" placeholder="Ej: Camiseta Boca Juniors 2026" value="${editProd ? escapeAttr(editProd.name) : ''}" />
-          </div>
-
-          <div class="form-group" style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:12px;">
-            <label style="margin-bottom:6px;">Categorías (podés seleccionar una o varias tocando cada opción) *</label>
-            <div style="display:flex; flex-wrap:wrap; gap:6px;" id="admProdCatsWrap">
-              ${renderDraftCategoriesHtml()}
-            </div>
-          </div>
-
-          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px;">
-            <div class="form-group">
-              <label>Precio base / Lisa ($) *</label>
-              <input type="number" id="admProdPrice" placeholder="38000" value="${editProd ? editProd.price : ''}" />
-            </div>
-            <div class="form-group">
-              <label>Precio tachado (opcional)</label>
-              <input type="number" id="admProdOldPrice" placeholder="44000" value="${editProd && editProd.oldPrice ? editProd.oldPrice : ''}" />
-            </div>
-            <div class="form-group">
-              <label>Etiqueta destacada</label>
-              <select id="admProdBadge">
-                <option value="" ${!editProd || !editProd.badge ? 'selected' : ''}>Ninguna</option>
-                <option value="NUEVO" ${editProd && editProd.badge === 'NUEVO' ? 'selected' : ''}>NUEVO</option>
-                <option value="PROMO" ${editProd && editProd.badge === 'PROMO' ? 'selected' : ''}>PROMO</option>
-                <option value="ÚLTIMOS" ${editProd && editProd.badge === 'ÚLTIMOS' ? 'selected' : ''}>ÚLTIMOS</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>Fotos del producto (podés elegir varias desde tu galería)</label>
-            <div class="photo-upload-area" onclick="document.getElementById('admPhotoInput').click()">
-              <strong style="font-size:13px;">Tocá acá para subir fotos desde tu galería</strong>
-              <p style="font-size:11px; color:var(--muted); margin-top:2px;">Se optimizan automáticamente para cargar rápido</p>
-              <input type="file" id="admPhotoInput" accept="image/*" multiple style="display:none;" onchange="handlePhotoUpload(event)" />
-            </div>
-            <div class="photo-previews" id="admPhotoPreviews">
-              ${renderDraftPhotosHtml()}
-            </div>
-          </div>
-
-          <div class="form-group" style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:12px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
-              <label style="margin:0;">Talles (1 toque = En stock · 2 toques = Sin stock · 3 toques = Quitar)</label>
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="btn-secondary" style="padding:4px 9px; font-size:11px;" onclick="applySizePreset('adult')">Adulto S-XXL</button>
-                <button type="button" class="btn-secondary" style="padding:4px 9px; font-size:11px;" onclick="applySizePreset('kids')">Niños 4-16</button>
-              </div>
-            </div>
-            <div id="admSizesWrap">
-              ${renderDraftSizesAdminHtml()}
-            </div>
-          </div>
-
-          <div class="form-group" style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:12px;">
-            <label>Dorsales disponibles y diferencia de precio (opcional)</label>
-            <p style="font-size:11px; color:var(--muted); margin-bottom:8px;">
-              Ejemplo: agregá <strong>Lisa</strong> con recargo <strong>0</strong>, y <strong>10 MESSI</strong> con recargo <strong>5000</strong>.
-            </p>
-            <div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
-              <input type="text" id="newDorsalInput" placeholder="Ej: Lisa / 10 MESSI" style="flex:2; min-width:140px;" onkeyup="if(event.key==='Enter'){event.preventDefault(); addDraftDorsal();}" />
-              <input type="number" id="newDorsalExtraInput" placeholder="Recargo $ (ej: 5000)" min="0" style="flex:1; min-width:110px;" onkeyup="if(event.key==='Enter'){event.preventDefault(); addDraftDorsal();}" />
-              <button type="button" class="btn-secondary" style="padding:8px 12px;" onclick="addDraftDorsal()">Agregar</button>
-            </div>
-            <div style="display:flex; flex-wrap:wrap; gap:6px;" id="admDorsalesList">
-              ${renderDraftDorsalesHtml()}
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>Descripción / Detalles de tela y medidas</label>
-            <textarea id="admProdDesc" rows="2" placeholder="Ej: Tela microperforada, escudo bordado...">${editProd && editProd.description ? escapeAttr(editProd.description) : ''}</textarea>
-          </div>
-
-          <button type="button" class="btn-primary" id="saveProdBtn" onclick="saveAdminProduct()">
-            ${isEditing ? 'Guardar cambios del producto' : 'Publicar producto en la tienda'}
-          </button>
-        </div>
-
-        <h4 style="font-size:14px; font-weight:900; margin-bottom:10px;">CATÁLOGO ACTUAL (${state.products.length})</h4>
-        <div>
-          ${state.products.map(p => `
-            <div class="admin-prod-row">
-              <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                <img src="${(p.images && p.images[0]) || generatePlaceholderSvg(p.name, '')}" />
-                <div style="min-width:0;">
-                  <div style="font-size:13px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeAttr(p.name)}</div>
-                  <div style="font-size:12px; color:var(--muted);">
-                    ${escapeAttr(getProductCategories(p).join(" · "))} · <strong>${formatARS(p.price)}</strong>
-                    ${Array.isArray(p.dorsales) && p.dorsales.length ? ` · ${p.dorsales.length} dorsales` : ''}
-                  </div>
-                </div>
-              </div>
-              <div style="display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
-                <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" data-id="${escapeAttr(p.id)}" onclick="duplicateAdminProduct(this.dataset.id)">Duplicar</button>
-                <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" data-id="${escapeAttr(p.id)}" onclick="startEditProduct(this.dataset.id)">Editar</button>
-                ${state.confirmDeleteProdId === p.id
-                  ? `<button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px; background:var(--danger); border-color:var(--danger); color:#fff;" data-id="${escapeAttr(p.id)}" onclick="confirmDeleteAdminProduct(this.dataset.id)">¿Confirmar?</button>`
-                  : `<button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px; border-color:var(--danger); color:var(--danger);" data-id="${escapeAttr(p.id)}" onclick="askDeleteAdminProduct(this.dataset.id)">Borrar</button>`
-                }
-              </div>
-            </div>
-          `).join("")}
-        </div>
-      `;
-    }
-
     function startEditProduct(id) {
       const prod = state.products.find(p => p.id === id);
       if (!prod) return;
@@ -3162,10 +4084,8 @@
       state.formPrefill = null;
       state.draftPhotos = [...(prod.images || [])];
       state.draftCategories = [...getProductCategories(prod)];
-      state.draftSizes = { ...prod.sizes };
-      state.draftDorsales = Array.isArray(prod.dorsales)
-        ? prod.dorsales.map(d => ({ ...d, extraPrice: Number(d.extraPrice || 0) }))
-        : [];
+      state.draftSizes = { ...(prod.sizes || {}) };
+      state.draftDorsales = Array.isArray(prod.dorsales) ? prod.dorsales.map(d => ({ ...d })) : [];
       renderAdminProductsTab(document.getElementById("adminTabContent"));
       const modalBox = document.querySelector("#adminPanelModal .modal-box");
       if (modalBox) modalBox.scrollTo({ top: 0, behavior: "smooth" });
@@ -3178,10 +4098,8 @@
       state.formPrefill = { ...prod };
       state.draftPhotos = [...(prod.images || [])];
       state.draftCategories = [...getProductCategories(prod)];
-      state.draftSizes = { ...prod.sizes };
-      state.draftDorsales = Array.isArray(prod.dorsales)
-        ? prod.dorsales.map(d => ({ ...d, extraPrice: Number(d.extraPrice || 0) }))
-        : [];
+      state.draftSizes = { ...(prod.sizes || {}) };
+      state.draftDorsales = Array.isArray(prod.dorsales) ? prod.dorsales.map(d => ({ ...d })) : [];
       renderAdminProductsTab(document.getElementById("adminTabContent"));
       const modalBox = document.querySelector("#adminPanelModal .modal-box");
       if (modalBox) modalBox.scrollTo({ top: 0, behavior: "smooth" });
@@ -3190,12 +4108,11 @@
         nameInput.focus();
         nameInput.select();
       }
-      showToast("Prenda duplicada: modificá el nombre y guardá");
+      showToast("Producto duplicado: editá el nombre y guardá");
     }
 
     async function saveAdminProduct() {
       const name = document.getElementById("admProdName").value.trim();
-      const selectedCats = [...state.draftCategories];
       const price = Number(document.getElementById("admProdPrice").value);
       const oldPriceRaw = document.getElementById("admProdOldPrice").value;
       const oldPrice = oldPriceRaw ? Number(oldPriceRaw) : null;
@@ -3207,15 +4124,17 @@
         return;
       }
 
-      if (!selectedCats.length) {
-        showToast("Elegí al menos una categoría para la prenda");
-        return;
+      const cleanSizes = {};
+      Object.entries(state.draftSizes).forEach(([k, v]) => {
+        if (v === true || v === false) cleanSizes[k] = v;
+      });
+      if (!Object.keys(cleanSizes).length) {
+        cleanSizes["Único"] = true;
       }
 
-      if (!Object.keys(state.draftSizes).length) {
-        showToast("Activá al menos un talle para la prenda");
-        return;
-      }
+      const cats = state.draftCategories.length
+        ? [...state.draftCategories]
+        : [state.categories[0] || "Camisetas"];
 
       const btn = document.getElementById("saveProdBtn");
       btn.disabled = true;
@@ -3224,14 +4143,14 @@
       const productObj = {
         id: state.editingProductId || ("prod-" + Date.now()),
         name,
-        category: selectedCats[0],
-        categories: selectedCats,
+        category: cats[0],
+        categories: cats,
         price,
         oldPrice,
         badge,
         description,
-        sizes: { ...state.draftSizes },
-        dorsales: state.draftDorsales.map(d => ({ ...d, extraPrice: Number(d.extraPrice || 0) })),
+        sizes: cleanSizes,
+        dorsales: state.draftDorsales.map(d => ({ ...d })),
         images: [...state.draftPhotos]
       };
 
@@ -3250,13 +4169,14 @@
       showToast("Producto guardado en la tienda");
     }
 
-    function askDeleteAdminProduct(id) {
+    function requestDeleteProduct(id) {
       state.confirmDeleteProdId = id;
       renderAdminProductsTab(document.getElementById("adminTabContent"));
     }
 
-    async function confirmDeleteAdminProduct(id) {
+    async function confirmDeleteProduct(id) {
       state.products = state.products.filter(p => p.id !== id);
+      state.bulkSelectedIds = state.bulkSelectedIds.filter(bid => bid !== id);
       state.confirmDeleteProdId = null;
       await saveStoreToCloud();
       renderCategories();
@@ -3265,39 +4185,357 @@
       showToast("Producto eliminado");
     }
 
-    // Tab 2: Gestión de Categorías
+    // =========================================================================
+    // EDICIÓN MASIVA DE PRODUCTOS
+    // =========================================================================
+    function toggleBulkSelect(id) {
+      const idx = state.bulkSelectedIds.indexOf(id);
+      if (idx > -1) {
+        state.bulkSelectedIds.splice(idx, 1);
+      } else {
+        state.bulkSelectedIds.push(id);
+      }
+      if (!state.bulkSelectedIds.length) state.bulkEditOpen = false;
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function toggleBulkSelectAllVisible() {
+      const visibleIds = getFilteredAdminProducts().map(p => p.id);
+      const allSelected = visibleIds.length && visibleIds.every(id => state.bulkSelectedIds.includes(id));
+      if (allSelected) {
+        state.bulkSelectedIds = state.bulkSelectedIds.filter(id => !visibleIds.includes(id));
+      } else {
+        const set = new Set([...state.bulkSelectedIds, ...visibleIds]);
+        state.bulkSelectedIds = Array.from(set);
+      }
+      if (!state.bulkSelectedIds.length) state.bulkEditOpen = false;
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function openBulkEditModal() {
+      state.bulkEditOpen = true;
+      state.confirmBulkDelete = false;
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function closeBulkEditModal() {
+      resetBulkEditState();
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function toggleBulkCategory(cat) {
+      const idx = state.bulkEdit.cats.indexOf(cat);
+      if (idx > -1) state.bulkEdit.cats.splice(idx, 1);
+      else state.bulkEdit.cats.push(cat);
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function cycleBulkSize(sz) {
+      const cur = state.bulkEdit.sizes[sz];
+      if (cur === undefined) state.bulkEdit.sizes[sz] = true;
+      else if (cur === true) state.bulkEdit.sizes[sz] = false;
+      else delete state.bulkEdit.sizes[sz];
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+    }
+
+    function renderBulkEditPanelHtml(catOptions, selectedCount) {
+      const b = state.bulkEdit;
+      return `
+        <div style="background:#fff; border:2px solid #000; border-radius:12px; padding:16px; margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <strong style="font-size:14px;">EDICIÓN MASIVA SOBRE ${selectedCount} PRENDAS</strong>
+            <button type="button" class="btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="closeBulkEditModal()">Cerrar</button>
+          </div>
+
+          <!-- Precio base -->
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+            <div class="form-group" style="margin:0;">
+              <label>Precio base / Lisa</label>
+              <select onchange="state.bulkEdit.priceMode=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))">
+                <option value="none" ${b.priceMode==='none'?'selected':''}>Sin cambios</option>
+                <option value="fixed" ${b.priceMode==='fixed'?'selected':''}>Fijar precio exacto ($)</option>
+                <option value="delta" ${b.priceMode==='delta'?'selected':''}>Sumar o restar monto ($)</option>
+                <option value="percent" ${b.priceMode==='percent'?'selected':''}>Subir o bajar porcentaje (%)</option>
+              </select>
+            </div>
+            ${b.priceMode !== 'none' ? `
+              <div class="form-group" style="margin:0;">
+                <label>${b.priceMode === 'percent' ? 'Porcentaje (ej: 15 o -10)' : 'Monto ($)'}</label>
+                <input type="number" value="${escapeAttr(b.priceVal)}" oninput="state.bulkEdit.priceVal=this.value" />
+              </div>
+            ` : '<div></div>'}
+          </div>
+
+          <!-- Precio tachado y etiqueta -->
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+            <div class="form-group" style="margin:0;">
+              <label>Precio tachado</label>
+              <select onchange="state.bulkEdit.oldPriceMode=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))">
+                <option value="none" ${b.oldPriceMode==='none'?'selected':''}>Sin cambios</option>
+                <option value="fixed" ${b.oldPriceMode==='fixed'?'selected':''}>Fijar monto ($)</option>
+                <option value="clear" ${b.oldPriceMode==='clear'?'selected':''}>Quitar precio tachado</option>
+              </select>
+              ${b.oldPriceMode === 'fixed' ? `<input type="number" placeholder="Monto $" value="${escapeAttr(b.oldPriceVal)}" oninput="state.bulkEdit.oldPriceVal=this.value" style="margin-top:6px;" />` : ''}
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label>Etiqueta destacada</label>
+              <select onchange="state.bulkEdit.badgeMode=this.value">
+                <option value="none" ${b.badgeMode==='none'?'selected':''}>Sin cambios</option>
+                <option value="NUEVO" ${b.badgeMode==='NUEVO'?'selected':''}>NUEVO</option>
+                <option value="PROMO" ${b.badgeMode==='PROMO'?'selected':''}>PROMO</option>
+                <option value="ÚLTIMOS" ${b.badgeMode==='ÚLTIMOS'?'selected':''}>ÚLTIMOS</option>
+                <option value="CLEAR" ${b.badgeMode==='CLEAR'?'selected':''}>Quitar etiqueta</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Categorías -->
+          <div class="form-group">
+            <label>Categorías</label>
+            <select onchange="state.bulkEdit.catMode=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))" style="margin-bottom:6px;">
+              <option value="none" ${b.catMode==='none'?'selected':''}>Sin cambios</option>
+              <option value="add" ${b.catMode==='add'?'selected':''}>Agregar categorías seleccionadas</option>
+              <option value="remove" ${b.catMode==='remove'?'selected':''}>Quitar categorías seleccionadas</option>
+              <option value="replace" ${b.catMode==='replace'?'selected':''}>Reemplazar por las seleccionadas</option>
+            </select>
+            ${b.catMode !== 'none' ? `
+              <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                ${catOptions.map(c => {
+                  const act = b.cats.includes(c);
+                  return `<button type="button" class="size-btn ${act ? 'selected' : ''}" style="height:30px; font-size:11px;" data-cat="${escapeAttr(c)}" onclick="toggleBulkCategory(this.dataset.cat)">${act ? '✓ ' : ''}${escapeAttr(c)}</button>`;
+                }).join("")}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Talles masivos -->
+          <div class="form-group">
+            <label>Talles y Stock</label>
+            <select onchange="state.bulkEdit.sizeMode=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))" style="margin-bottom:6px;">
+              <option value="none" ${b.sizeMode==='none'?'selected':''}>Sin cambios</option>
+              <option value="patch" ${b.sizeMode==='patch'?'selected':''}>Actualizar solo los talles marcados abajo</option>
+              <option value="replace" ${b.sizeMode==='replace'?'selected':''}>Reemplazar toda la curva de talles</option>
+            </select>
+            ${b.sizeMode !== 'none' ? `
+              <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                ${ALL_PRESET_SIZES.map(sz => {
+                  const v = b.sizes[sz];
+                  const cls = v === true ? "size-btn selected" : (v === false ? "size-btn soldout-state" : "size-btn");
+                  return `<button type="button" class="${cls}" style="height:30px; font-size:11px;" data-sz="${escapeAttr(sz)}" onclick="cycleBulkSize(this.dataset.sz)">${v === true ? '✓ ' : ''}${escapeAttr(sz)}</button>`;
+                }).join("")}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Dorsales masivos -->
+          <div class="form-group">
+            <label>Dorsales</label>
+            <select onchange="state.bulkEdit.dorsalMode=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))" style="margin-bottom:6px;">
+              <option value="none" ${b.dorsalMode==='none'?'selected':''}>Sin cambios</option>
+              <option value="upsert" ${b.dorsalMode==='upsert'?'selected':''}>Agregar o actualizar un dorsal</option>
+              <option value="remove" ${b.dorsalMode==='remove'?'selected':''}>Quitar un dorsal por nombre</option>
+              <option value="clear" ${b.dorsalMode==='clear'?'selected':''}>Quitar todos los dorsales</option>
+            </select>
+            ${(b.dorsalMode === 'upsert' || b.dorsalMode === 'remove') ? `
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <input type="text" placeholder="Nombre dorsal (ej: 10 MESSI)" value="${escapeAttr(b.dorsalName)}" oninput="state.bulkEdit.dorsalName=this.value" style="flex:2;" />
+                ${b.dorsalMode === 'upsert' ? `
+                  <input type="number" placeholder="Recargo $" value="${escapeAttr(b.dorsalExtra)}" oninput="state.bulkEdit.dorsalExtra=this.value" style="flex:1;" />
+                ` : ''}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Nombre y Descripción -->
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:12px;">
+            <div class="form-group" style="margin:0;">
+              <label>Nombre del producto</label>
+              <select onchange="state.bulkEdit.nameMode=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))">
+                <option value="none" ${b.nameMode==='none'?'selected':''}>Sin cambios</option>
+                <option value="replace" ${b.nameMode==='replace'?'selected':''}>Buscar y reemplazar texto</option>
+                <option value="prefix" ${b.nameMode==='prefix'?'selected':''}>Agregar texto al inicio</option>
+                <option value="suffix" ${b.nameMode==='suffix'?'selected':''}>Agregar texto al final</option>
+              </select>
+              ${b.nameMode !== 'none' ? `
+                <input type="text" placeholder="${b.nameMode==='replace' ? 'Buscar palabra...' : 'Texto...'}" value="${escapeAttr(b.nameVal1)}" oninput="state.bulkEdit.nameVal1=this.value" style="margin-top:6px;" />
+              ` : ''}
+              ${b.nameMode === 'replace' ? `
+                <input type="text" placeholder="Reemplazar por..." value="${escapeAttr(b.nameVal2)}" oninput="state.bulkEdit.nameVal2=this.value" style="margin-top:6px;" />
+              ` : ''}
+            </div>
+
+            <div class="form-group" style="margin:0;">
+              <label>Descripción</label>
+              <select onchange="state.bulkEdit.descMode=this.value; renderAdminProductsTab(document.getElementById('adminTabContent'))">
+                <option value="none" ${b.descMode==='none'?'selected':''}>Sin cambios</option>
+                <option value="append" ${b.descMode==='append'?'selected':''}>Agregar línea al final</option>
+                <option value="replace" ${b.descMode==='replace'?'selected':''}>Reemplazar descripción</option>
+              </select>
+              ${b.descMode !== 'none' ? `
+                <input type="text" placeholder="Texto de descripción..." value="${escapeAttr(b.descVal)}" oninput="state.bulkEdit.descVal=this.value" style="margin-top:6px;" />
+              ` : ''}
+            </div>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-primary" style="flex:2;" onclick="applyBulkEdit()">Aplicar cambios a ${selectedCount} prendas</button>
+            ${state.confirmBulkDelete ? `
+              <button type="button" class="btn-primary" style="flex:1; background:var(--danger);" onclick="deleteBulkSelected()">Confirmar eliminación</button>
+            ` : `
+              <button type="button" class="btn-secondary" style="flex:1; border-color:var(--danger); color:var(--danger);" onclick="state.confirmBulkDelete=true; renderAdminProductsTab(document.getElementById('adminTabContent'))">Eliminar seleccionadas</button>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    async function applyBulkEdit() {
+      const b = state.bulkEdit;
+      const targetSet = new Set(state.bulkSelectedIds);
+
+      state.products.forEach(p => {
+        if (!targetSet.has(p.id)) return;
+
+        // Precio
+        if (b.priceMode === "fixed" && b.priceVal !== "") {
+          p.price = Math.max(0, Number(b.priceVal));
+        } else if (b.priceMode === "delta" && b.priceVal !== "") {
+          p.price = Math.max(0, Number(p.price) + Number(b.priceVal));
+        } else if (b.priceMode === "percent" && b.priceVal !== "") {
+          p.price = Math.max(0, Math.round(Number(p.price) * (1 + Number(b.priceVal) / 100)));
+        }
+
+        // Precio tachado
+        if (b.oldPriceMode === "fixed" && b.oldPriceVal !== "") {
+          p.oldPrice = Number(b.oldPriceVal);
+        } else if (b.oldPriceMode === "clear") {
+          p.oldPrice = null;
+        }
+
+        // Etiqueta
+        if (b.badgeMode === "CLEAR") {
+          p.badge = "";
+        } else if (b.badgeMode !== "none") {
+          p.badge = b.badgeMode;
+        }
+
+        // Categorías
+        if (b.catMode !== "none" && b.cats.length) {
+          const curCats = new Set(getProductCategories(p));
+          if (b.catMode === "add") {
+            b.cats.forEach(c => curCats.add(c));
+          } else if (b.catMode === "remove") {
+            b.cats.forEach(c => curCats.delete(c));
+          } else if (b.catMode === "replace") {
+            curCats.clear();
+            b.cats.forEach(c => curCats.add(c));
+          }
+          const finalCats = Array.from(curCats);
+          if (finalCats.length) {
+            p.categories = finalCats;
+            p.category = finalCats[0];
+          }
+        }
+
+        // Talles
+        if (b.sizeMode === "patch") {
+          p.sizes = { ...(p.sizes || {}) };
+          Object.entries(b.sizes).forEach(([sz, val]) => {
+            if (val === true || val === false) p.sizes[sz] = val;
+          });
+        } else if (b.sizeMode === "replace") {
+          const nextSizes = {};
+          Object.entries(b.sizes).forEach(([sz, val]) => {
+            if (val === true || val === false) nextSizes[sz] = val;
+          });
+          if (Object.keys(nextSizes).length) p.sizes = nextSizes;
+        }
+
+        // Dorsales
+        if (b.dorsalMode === "clear") {
+          p.dorsales = [];
+        } else if (b.dorsalMode === "upsert" && b.dorsalName.trim()) {
+          p.dorsales = Array.isArray(p.dorsales) ? p.dorsales : [];
+          const idx = p.dorsales.findIndex(d => d.name.toLowerCase() === b.dorsalName.trim().toLowerCase());
+          const dObj = { name: b.dorsalName.trim(), available: true, extraPrice: Number(b.dorsalExtra || 0) };
+          if (idx > -1) p.dorsales[idx] = dObj;
+          else p.dorsales.push(dObj);
+        } else if (b.dorsalMode === "remove" && b.dorsalName.trim()) {
+          p.dorsales = (p.dorsales || []).filter(d => d.name.toLowerCase() !== b.dorsalName.trim().toLowerCase());
+        }
+
+        // Nombre
+        if (b.nameMode === "prefix" && b.nameVal1.trim()) {
+          p.name = `${b.nameVal1.trim()} ${p.name}`;
+        } else if (b.nameMode === "suffix" && b.nameVal1.trim()) {
+          p.name = `${p.name} ${b.nameVal1.trim()}`;
+        } else if (b.nameMode === "replace" && b.nameVal1) {
+          p.name = p.name.split(b.nameVal1).join(b.nameVal2 || "");
+        }
+
+        // Descripción
+        if (b.descMode === "append" && b.descVal.trim()) {
+          p.description = p.description ? `${p.description}\n${b.descVal.trim()}` : b.descVal.trim();
+        } else if (b.descMode === "replace") {
+          p.description = b.descVal;
+        }
+      });
+
+      await saveStoreToCloud();
+      resetBulkEditState();
+      renderCategories();
+      renderCatalog();
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+      showToast("Cambios masivos guardados");
+    }
+
+    async function deleteBulkSelected() {
+      const targetSet = new Set(state.bulkSelectedIds);
+      state.products = state.products.filter(p => !targetSet.has(p.id));
+      state.bulkSelectedIds = [];
+      resetBulkEditState();
+      await saveStoreToCloud();
+      renderCategories();
+      renderCatalog();
+      renderAdminProductsTab(document.getElementById("adminTabContent"));
+      showToast("Prendas eliminadas");
+    }
+
+    // =========================================================================
+    // TAB: CATEGORÍAS
+    // =========================================================================
     function renderAdminCategoriesTab(container) {
       container.innerHTML = `
-        <h4 style="font-size:15px; font-weight:900; margin-bottom:6px;">CATEGORÍAS DE ROPA</h4>
-        <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">
-          Creá, renombrá o eliminá categorías. Al renombrar una categoría se actualizan automáticamente las prendas asociadas.
-        </p>
-
-        <div style="display:flex; gap:8px; margin-bottom:18px;">
-          <input type="text" id="newCategoryInput" placeholder="Nueva categoría (ej: Buzos, Medias, Ofertas)" style="flex:1; padding:10px 12px; border:1px solid var(--border); border-radius:8px; font-size:13px;" onkeyup="if(event.key==='Enter') addAdminCategory()" />
-          <button type="button" class="btn-primary" style="width:auto; padding:10px 18px;" onclick="addAdminCategory()">+ Crear</button>
+        <h4 style="font-size:15px; font-weight:900; margin-bottom:10px;">GESTIONAR CATEGORÍAS</h4>
+        <div style="display:flex; gap:8px; margin-bottom:16px;">
+          <input type="text" id="newCatInput" placeholder="Nueva categoría (ej: Selecciones)" style="flex:1; padding:9px 12px; border:1px solid var(--border); border-radius:8px; font-size:13px;" onkeyup="if(event.key==='Enter') addAdminCategory()" />
+          <button type="button" class="btn-primary" style="width:auto; padding:9px 16px;" onclick="addAdminCategory()">+ Crear</button>
         </div>
 
         <div>
-          ${state.categories.map((cat, idx) => `
-            <div class="admin-prod-row">
-              <input type="text" id="editCatInput-${idx}" value="${escapeAttr(cat)}" style="flex:1; padding:7px 10px; border:1px solid var(--border); border-radius:7px; font-size:13px; font-weight:700;" />
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="renameAdminCategory(${idx})">Guardar</button>
-                ${state.confirmDeleteCatIdx === idx
-                  ? `<button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px; background:var(--danger); border-color:var(--danger); color:#fff;" onclick="confirmDeleteAdminCategory(${idx})">¿Eliminar?</button>`
-                  : `<button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px; border-color:var(--danger); color:var(--danger);" onclick="askDeleteAdminCategory(${idx})">Borrar</button>`
-                }
+          ${state.categories.map((cat, idx) => {
+            const isConf = state.confirmDeleteCatIdx === idx;
+            return `
+              <div class="admin-prod-row">
+                <input type="text" value="${escapeAttr(cat)}" style="flex:1; padding:7px 10px; border:1px solid var(--border); border-radius:7px; font-size:13px; font-weight:700;" onchange="renameAdminCategory(${idx}, this.value)" />
+                <div style="display:flex; gap:6px;">
+                  ${isConf ? `
+                    <button type="button" class="btn-primary" style="width:auto; padding:6px 10px; font-size:11px; background:var(--danger);" onclick="confirmDeleteCategory(${idx})">Confirmar</button>
+                    <button type="button" class="btn-secondary" style="padding:6px 9px; font-size:11px;" onclick="state.confirmDeleteCatIdx=null; renderAdminCategoriesTab(document.getElementById('adminTabContent'))">No</button>
+                  ` : `
+                    <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px; border-color:var(--danger); color:var(--danger);" onclick="requestDeleteCategory(${idx})">Eliminar</button>
+                  `}
+                </div>
               </div>
-            </div>
-          `).join("")}
+            `;
+          }).join("")}
         </div>
       `;
     }
 
     async function addAdminCategory() {
-      const input = document.getElementById("newCategoryInput");
-      const name = input ? input.value.trim() : "";
+      const inp = document.getElementById("newCatInput");
+      const name = (inp.value || "").trim();
       if (!name) return;
       if (state.categories.some(c => c.toLowerCase() === name.toLowerCase())) {
         showToast("Esa categoría ya existe");
@@ -3310,41 +4548,45 @@
       showToast("Categoría creada");
     }
 
-    async function renameAdminCategory(idx) {
+    async function renameAdminCategory(idx, newName) {
+      const clean = (newName || "").trim();
       const oldName = state.categories[idx];
-      const newName = document.getElementById(`editCatInput-${idx}`).value.trim();
-      if (!newName || oldName === newName) return;
+      if (!clean || clean === oldName) return;
+      state.categories[idx] = clean;
 
-      state.categories[idx] = newName;
       state.products.forEach(p => {
-        const currentCats = getProductCategories(p).map(c => (c === oldName ? newName : c));
-        p.categories = Array.from(new Set(currentCats));
-        p.category = p.categories[0] || newName;
+        const cats = getProductCategories(p).map(c => (c === oldName ? clean : c));
+        p.categories = cats;
+        p.category = cats[0];
       });
-      if (state.selectedCategory === oldName) state.selectedCategory = newName;
 
       await saveStoreToCloud();
       renderCategories();
       renderCatalog();
-      renderAdminCategoriesTab(document.getElementById("adminTabContent"));
       showToast("Categoría actualizada");
     }
 
-    function askDeleteAdminCategory(idx) {
+    function requestDeleteCategory(idx) {
+      if (state.categories.length <= 1) {
+        showToast("Debe quedar al menos una categoría");
+        return;
+      }
       state.confirmDeleteCatIdx = idx;
       renderAdminCategoriesTab(document.getElementById("adminTabContent"));
     }
 
-    async function confirmDeleteAdminCategory(idx) {
-      const deletedCat = state.categories[idx];
+    async function confirmDeleteCategory(idx) {
+      const removed = state.categories[idx];
       state.categories.splice(idx, 1);
+      state.confirmDeleteCatIdx = null;
+      const fallback = state.categories[0] || "Camisetas";
+
       state.products.forEach(p => {
-        const filtered = getProductCategories(p).filter(c => c !== deletedCat);
-        p.categories = filtered.length ? filtered : [state.categories[0] || "Indumentaria"];
+        const filtered = getProductCategories(p).filter(c => c !== removed);
+        p.categories = filtered.length ? filtered : [fallback];
         p.category = p.categories[0];
       });
-      if (state.selectedCategory === deletedCat) state.selectedCategory = "Todos";
-      state.confirmDeleteCatIdx = null;
+
       await saveStoreToCloud();
       renderCategories();
       renderCatalog();
@@ -3352,11 +4594,13 @@
       showToast("Categoría eliminada");
     }
 
-    // Tab 3: Envíos, Escala Mayorista, Logo y Transferencia
+    // =========================================================================
+    // TAB: ENVÍOS, MAYORISTA, TRANSFERENCIA Y LOGO
+    // =========================================================================
     function renderAdminSettingsTab(container) {
       const s = state.settings;
       container.innerHTML = `
-        <h4 style="font-size:15px; font-weight:900; margin-bottom:12px;">TARIFAS FIJAS DE ENVÍO</h4>
+        <h4 style="font-size:15px; font-weight:900; margin-bottom:10px;">TARIFAS FIJAS DE ENVÍO</h4>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:18px;">
           <div class="form-group">
             <label>Correo Argentino a Domicilio ($)</label>
@@ -3376,7 +4620,7 @@
           </div>
         </div>
 
-        <h4 style="font-size:15px; font-weight:900; margin-bottom:12px;">DESCUENTOS MAYORISTAS AUTOMÁTICOS (POR UNIDAD)</h4>
+        <h4 style="font-size:15px; font-weight:900; margin-bottom:10px;">DESCUENTOS MAYORISTAS AUTOMÁTICOS (OFF POR PRENDA)</h4>
         <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; margin-bottom:18px;">
           <div class="form-group">
             <label>+6 prendas ($ OFF c/u)</label>
@@ -3392,7 +4636,7 @@
           </div>
         </div>
 
-        <h4 style="font-size:15px; font-weight:900; margin-bottom:12px;">DATOS DE TRANSFERENCIA, WHATSAPP Y LOGO</h4>
+        <h4 style="font-size:15px; font-weight:900; margin-bottom:10px;">DATOS DE TRANSFERENCIA, WHATSAPP Y PIN</h4>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:16px;">
           <div class="form-group">
             <label>Alias de cobro</label>
@@ -3415,12 +4659,12 @@
             <input type="text" id="setPin" value="${escapeAttr(s.pin)}" />
           </div>
           <div class="form-group">
-            <label>Logo de la tienda (opcional)</label>
-            <div style="display:flex; gap:6px;">
-              <button type="button" class="btn-secondary" style="padding:8px 10px; font-size:12px; flex:1;" onclick="document.getElementById('logoFileInput').click()">Subir imagen</button>
-              ${s.customLogo ? `<button type="button" class="btn-secondary" style="padding:8px 10px; font-size:12px;" onclick="resetCustomLogo()">Restaurar</button>` : ''}
+            <label>Logo personalizado (opcional)</label>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button type="button" class="btn-secondary" style="padding:8px 10px; font-size:12px;" onclick="document.getElementById('admLogoInput').click()">Subir imagen</button>
+              ${s.customLogo ? `<button type="button" class="btn-secondary" style="padding:8px 10px; font-size:12px;" onclick="resetCustomLogo()">Usar logo original</button>` : ''}
+              <input type="file" id="admLogoInput" accept="image/*" style="display:none;" onchange="handleLogoUpload(event)" />
             </div>
-            <input type="file" id="logoFileInput" accept="image/*" style="display:none;" onchange="handleLogoUpload(event)" />
           </div>
         </div>
 
@@ -3429,22 +4673,19 @@
     }
 
     async function handleLogoUpload(event) {
-      const file = event.target.files && event.target.files[0];
+      const file = (event.target.files || [])[0];
       if (!file) return;
       const dataUrl = await compressImageFile(file, 320, 0.85);
       state.settings.customLogo = dataUrl;
-      applyBrandLogos();
-      await saveStoreToCloud();
+      renderBrandLogos();
       renderAdminSettingsTab(document.getElementById("adminTabContent"));
-      showToast("Logo actualizado");
+      showToast("Logo cargado (recordá guardar configuración)");
     }
 
-    async function resetCustomLogo() {
+    function resetCustomLogo() {
       state.settings.customLogo = "";
-      applyBrandLogos();
-      await saveStoreToCloud();
+      renderBrandLogos();
       renderAdminSettingsTab(document.getElementById("adminTabContent"));
-      showToast("Logo original restaurado");
     }
 
     async function saveAdminSettings() {
@@ -3471,7 +4712,9 @@
       showToast("Configuración guardada");
     }
 
-    // Tab 4: Pedidos y Despachos (Seguimiento Correo Argentino + Aviso Moto)
+    // =========================================================================
+    // TAB: PEDIDOS Y DESPACHOS POR WHATSAPP
+    // =========================================================================
     function renderAdminOrdersTab(container) {
       if (!state.orders.length) {
         container.innerHTML = `<p style="text-align:center; color:var(--muted); padding:30px;">Todavía no hay pedidos registrados.</p>`;
@@ -3479,64 +4722,55 @@
       }
 
       container.innerHTML = state.orders.map((o, idx) => {
-        const cleanClientPhone = "549" + String(o.customer.phone || "").replace(/\D/g, "").replace(/^549/, "");
-        const isCorreo = o.shippingType === "correo_domicilio" || o.shippingType === "correo_sucursal" || String(o.shippingMethod).toLowerCase().includes("correo");
-        const isMoto = o.shippingType === "moto_caba" || String(o.shippingMethod).toLowerCase().includes("moto");
-
-        let addrSummary = "";
-        if (o.customer.address) addrSummary += ` · Dir: ${o.customer.address}${o.customer.pisoDepto ? ` (${o.customer.pisoDepto})` : ''}`;
-        if (o.customer.localidad) addrSummary += ` · ${o.customer.localidad}`;
-        if (o.customer.provincia) addrSummary += ` (${o.customer.provincia})`;
-        if (o.customer.branch) addrSummary += ` · Sucursal: ${o.customer.branch}`;
-        if (o.customer.horarioMoto) addrSummary += ` · Horario: ${o.customer.horarioMoto}`;
+        const isCorreo = o.shippingType === "correo_domicilio" || o.shippingType === "correo_sucursal";
+        const isMoto = o.shippingType === "moto_caba";
+        const isConfDel = state.confirmDeleteOrderIdx === idx;
+        const cleanPhone = "549" + String(o.customer.phone || "").replace(/\D/g, "").replace(/^549?/, "");
 
         return `
-          <div style="border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; background:#fff;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+          <div style="border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:10px; background:#fff;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
               <div>
                 <strong>${escapeAttr(o.id)} · ${escapeAttr(o.customer.name)}</strong>
-                <span style="margin-left:6px; font-size:10px; font-weight:800; padding:2px 7px; border-radius:4px; background:${o.status === 'Despachado' ? '#067647' : '#111'}; color:#fff;">
-                  ${escapeAttr(o.status || 'Pendiente')}
-                </span>
+                <span style="margin-left:6px; font-size:11px; font-weight:700; padding:2px 7px; border-radius:4px; background:var(--surface);">${escapeAttr(o.status || 'Pendiente')}</span>
               </div>
               <span style="font-size:11px; color:var(--muted);">${escapeAttr(o.dateStr)}</span>
             </div>
 
             <div style="font-size:12px; color:#222; margin-bottom:6px;">
-              ${o.items.map(i => `${i.qty}x ${escapeAttr(i.name)} (${escapeAttr(i.size)}${i.dorsal ? ` · ${escapeAttr(i.dorsal)}` : ''})`).join(" · ")}
+              ${o.items.map(i => `${i.qty}x ${escapeAttr(i.name)} (${escapeAttr(i.size)}${i.dorsal ? `, ${escapeAttr(i.dorsal)}` : ''})`).join(" · ")}
             </div>
 
             <div style="font-size:12px; color:var(--muted); margin-bottom:10px;">
-              <strong>${escapeAttr(o.shippingMethod)}</strong> (CP ${escapeAttr(o.cp)})${escapeAttr(addrSummary)} · Total: <strong style="color:#000;">${formatARS(o.total)}</strong>
+              ${escapeAttr(o.shippingMethod)} (CP ${escapeAttr(o.cp)}) · Total: <strong style="color:#000;">${formatARS(o.total)}</strong>
             </div>
 
             ${isCorreo ? `
-              <div style="background:var(--surface); padding:10px; border-radius:8px; margin-bottom:10px;">
-                <label style="display:block; font-size:11px; font-weight:800; margin-bottom:5px; text-transform:uppercase;">Código de seguimiento Correo Argentino</label>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                  <input type="text" id="trackInput-${idx}" placeholder="Pegá el código (ej: RD123456789AR)" value="${escapeAttr(o.trackingCode || '')}" style="flex:1; min-width:180px; padding:7px 10px; border:1px solid var(--border); border-radius:7px; font-size:12px; background:#fff;" />
-                  <button type="button" class="btn-primary" style="width:auto; padding:8px 12px; font-size:11px;" onclick="sendCorreoTrackingWa(${idx})">
-                    Enviar seguimiento por WhatsApp
-                  </button>
-                </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                <input type="text" id="trackInput-${idx}" placeholder="Código de seguimiento Correo Argentino" value="${escapeAttr(o.trackingCode || '')}" style="flex:1; min-width:190px; padding:7px 10px; border:1px solid var(--border); border-radius:7px; font-size:12px;" />
+                <button type="button" class="btn-primary" style="width:auto; padding:7px 12px; font-size:11px;" onclick="sendCorreoTrackingWa(${idx})">
+                  Enviar seguimiento por WhatsApp
+                </button>
               </div>
             ` : ''}
 
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               ${isMoto ? `
-                <button type="button" class="btn-primary" style="width:auto; padding:7px 12px; font-size:11px;" onclick="sendMotoDispatchWa(${idx})">
+                <button type="button" class="btn-primary" style="width:auto; padding:6px 12px; font-size:11px;" onclick="sendMotoDispatchWa(${idx})">
                   Moto con pedido · Avisar por WhatsApp
                 </button>
               ` : ''}
 
-              <a href="https://wa.me/${cleanClientPhone}" target="_blank" style="text-decoration:none;">
-                <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:11px;">Chat WhatsApp</button>
+              <a href="https://wa.me/${cleanPhone}" target="_blank" style="text-decoration:none;">
+                <button type="button" class="btn-secondary" style="padding:5px 10px; font-size:11px;">Chat WhatsApp</button>
               </a>
 
-              ${state.confirmDeleteOrderIdx === idx
-                ? `<button type="button" class="btn-secondary" style="padding:6px 10px; font-size:11px; background:var(--danger); border-color:var(--danger); color:#fff;" onclick="confirmDeleteOrder(${idx})">¿Eliminar?</button>`
-                : `<button type="button" class="btn-secondary" style="padding:6px 10px; font-size:11px; border-color:var(--danger); color:var(--danger);" onclick="askDeleteOrder(${idx})">Eliminar</button>`
-              }
+              ${isConfDel ? `
+                <button type="button" class="btn-primary" style="width:auto; padding:5px 10px; font-size:11px; background:var(--danger);" onclick="confirmDeleteOrder(${idx})">Confirmar</button>
+                <button type="button" class="btn-secondary" style="padding:5px 8px; font-size:11px;" onclick="state.confirmDeleteOrderIdx=null; renderAdminOrdersTab(document.getElementById('adminTabContent'))">No</button>
+              ` : `
+                <button type="button" class="btn-secondary" style="padding:5px 10px; font-size:11px; border-color:var(--danger); color:var(--danger);" onclick="requestDeleteOrder(${idx})">Eliminar</button>
+              `}
             </div>
           </div>
         `;
@@ -3545,46 +4779,51 @@
 
     async function sendCorreoTrackingWa(idx) {
       const o = state.orders[idx];
-      const code = document.getElementById(`trackInput-${idx}`).value.trim();
+      if (!o) return;
+      const inp = document.getElementById(`trackInput-${idx}`);
+      const code = (inp ? inp.value : "").trim();
       if (!code) {
-        showToast("Ingresá el código de seguimiento primero");
+        showToast("Ingresá primero el código de seguimiento");
         return;
       }
       o.trackingCode = code;
-      o.status = "Despachado";
+      o.status = "Despachado (Correo)";
       await saveStoreToCloud();
-      renderAdminOrdersTab(document.getElementById("adminTabContent"));
 
-      const cleanClientPhone = "549" + String(o.customer.phone || "").replace(/\D/g, "").replace(/^549/, "");
+      const cleanPhone = "549" + String(o.customer.phone || "").replace(/\D/g, "").replace(/^549?/, "");
       const msg = [
-        `¡Hola ${o.customer.name}! Tu pedido *${o.id}* de *CAMIROSTORE.* ya fue despachado por *Correo Argentino*.`,
+        `¡Hola ${o.customer.name}! Tu pedido *${o.id}* de *CAMIROSTORE.* ya fue despachado por *Correo Argentino* 📦`,
         ``,
-        `*Código de seguimiento:* ${code}`,
-        `Podés seguir el recorrido desde la web de Correo Argentino: https://www.correoargentino.com.ar/formularios/e-commerce`,
+        `🔎 *Código de seguimiento:* ${code}`,
+        `Podés seguir el estado de tu envío en: https://www.correoargentino.com.ar/formularios/e-commerce`,
         ``,
         `¡Muchas gracias por tu compra!`
       ].join("\n");
 
-      window.open(`https://wa.me/${cleanClientPhone}?text=${encodeURIComponent(msg)}`, "_blank");
+      window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, "_blank");
+      renderAdminOrdersTab(document.getElementById("adminTabContent"));
     }
 
     async function sendMotoDispatchWa(idx) {
       const o = state.orders[idx];
-      o.status = "Despachado";
+      if (!o) return;
+      o.status = "En camino (Moto)";
       await saveStoreToCloud();
-      renderAdminOrdersTab(document.getElementById("adminTabContent"));
 
-      const cleanClientPhone = "549" + String(o.customer.phone || "").replace(/\D/g, "").replace(/^549/, "");
+      const cleanPhone = "549" + String(o.customer.phone || "").replace(/\D/g, "").replace(/^549?/, "");
       const msg = [
-        `¡Hola ${o.customer.name}! Te avisamos desde *CAMIROSTORE.* que *la moto ya tiene tu pedido (${o.id})* y se va a entregar en el día y horario fijado${o.customer.horarioMoto ? ` (${o.customer.horarioMoto})` : ''}.`,
+        `¡Hola ${o.customer.name}! Te avisamos de *CAMIROSTORE.* que *ya la moto tiene tu pedido (${o.id})* y se va a entregar en el día y horario fijado 🏍️📦`,
+        o.customer.horarioMoto ? `⏰ *Franja horaria coordinada:* ${o.customer.horarioMoto}` : ``,
+        o.customer.address ? `📍 *Dirección:* ${o.customer.address}` : ``,
         ``,
-        `¡Muchas gracias por elegirnos!`
-      ].join("\n");
+        `¡Muchas gracias por tu compra!`
+      ].filter(Boolean).join("\n");
 
-      window.open(`https://wa.me/${cleanClientPhone}?text=${encodeURIComponent(msg)}`, "_blank");
+      window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, "_blank");
+      renderAdminOrdersTab(document.getElementById("adminTabContent"));
     }
 
-    function askDeleteOrder(idx) {
+    function requestDeleteOrder(idx) {
       state.confirmDeleteOrderIdx = idx;
       renderAdminOrdersTab(document.getElementById("adminTabContent"));
     }
@@ -3597,21 +4836,22 @@
       showToast("Pedido eliminado");
     }
 
-    // Utilidades de Modales
+    // =========================================================================
+    // UTILIDADES DE MODALES Y ARRANQUE
+    // =========================================================================
     function closeModal(id) {
-      document.getElementById(id).classList.remove("open");
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("open");
     }
 
     function closeModalOnBg(e, id) {
-      if (e.target.id === id) {
+      if (e.target && e.target.id === id) {
         closeModal(id);
       }
     }
 
-    // Inicializar aplicación al cargar la ventana
-    window.onload = function () {
-      loadStoreData();
-    };
+    // Arrancar la tienda
+    loadStoreData();
   </script>
 </body>
 </html>

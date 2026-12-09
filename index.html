@@ -85,17 +85,16 @@
     }
 
     .brand-logo {
-      width: 36px;
-      height: 36px;
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
       background: #000;
       color: #fff;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-weight: 900;
-      font-size: 16px;
-      letter-spacing: -0.5px;
+      font-size: 20px;
+      line-height: 1;
     }
 
     .brand-name {
@@ -245,6 +244,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
       margin-bottom: 18px;
       font-size: 13px;
       color: var(--text-muted);
@@ -295,9 +296,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      color: #999;
       font-size: 12px;
-      font-weight: 700;
+      font-weight: 800;
       letter-spacing: 1px;
       background: #141414;
       color: #fff;
@@ -1001,7 +1001,7 @@
   <header class="header">
     <div class="header-inner">
       <a href="#" class="brand" onclick="selectCategory('Todos'); return false;">
-        <div class="brand-logo">CS</div>
+        <div class="brand-logo">⚽</div>
         <span class="brand-name">CAMIROSTORE.</span>
       </a>
 
@@ -1369,4 +1369,33 @@
         <div class="card-box">
           <h3 style="font-size:17px; font-weight:900; margin-bottom:12px;">GESTIONAR CATEGORÍAS</h3>
           <div style="display:flex; gap:8px; margin-bottom:16px;">
-            <input type="text" id="new-cat-name" class="input" placeholder
+            <input type="text" id="new-cat-name" class="input" placeholder="Nombre de nueva categoría (ej: Camperas)" onkeydown="if(event.key==='Enter') addCategory()" />
+            <button type="button" class="btn-primary" onclick="addCategory()">Agregar</button>
+          </div>
+          <div id="admin-categories-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: SETTINGS -->
+      <div id="tab-settings" class="admin-section">
+        <div class="card-box">
+          <h3 style="font-size:17px; font-weight:900; margin-bottom:14px;">SEGURIDAD Y WHATSAPP</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>PIN Panel Admin</label>
+              <input type="text" id="set-pin" class="input" />
+            </div>
+            <div class="form-group">
+              <label>WhatsApp de recepción (con código país, ej: 5491123226505)</label>
+              <input type="text" id="set-whatsapp" class="input" />
+            </div>
+          </div>
+
+          <h3 style="font-size:17px; font-weight:900; margin:18px 0 14px;">DATOS DE TRANSFERENCIA (MERCADO PAGO)</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Alias</label>
+              <input type="text" id="set-alias" class="input" />
+            </div>
+            <div class="form-group">
+              <label>CVU

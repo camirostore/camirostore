@@ -3365,13 +3365,29 @@
       const rawDorsals = dorsalInfo.dorsalObjects;
 
       // Detectar si el producto ya viene definido con un único jugador/dorsal (ej: MARADONA #10)
-      const nonSinNombreDorsals = rawDorsals.filter(d => !/^sin\s+nombre$/i.test(d.name));
-      const titleHasSinglePlayer = /\(\s*[A-Za-zÁÉÍÓÚÑáéíóúñ.\s]{2,25}\s*#?\s*\d{1,3}\s*\)/i.test(title) ||
-        /\b[A-ZÁÉÍÓÚÑ]{3,20}\s+#\s*\d{1,3}\b/.test(title);
+      // y evitar que el propio título o encabezados se cuelen como dorsales.
+      const cleanTitleLower = title.toLowerCase();
+      const nonSinNombreDorsals = rawDorsals.filter(d => {
+        if (/^sin\s+nombre$/i.test(d.name)) return false;
+        const dLow = d.name.toLowerCase();
+        if (dLow === cleanTitleLower || cleanTitleLower.includes(dLow) || dLow.includes(cleanTitleLower)) {
+          return false;
+        }
+        return true;
+      });
+
+      const hasFixedPlayerInTitle =
+        /\(\s*[A-Za-zÁÉÍÓÚÑáéíóúñ.\s]{2,25}\s*#?\s*\d{1,3}\s*\)/i.test(title) ||
+        /\b[A-ZÁÉÍÓÚÑ]{3,20}\s+#\s*\d{1,3}\b/.test(title) ||
+        /\b(MARADONA|MESSI|RIQUELME|PALERMO|ORTEGA|AIMAR|BATISTUTA|CANIGGIA|RONALDINHO|RONALDO|ZIDANE|CR7|NEYMAR)\s*#?\s*\d{1,3}\b/i.test(title);
+
+      const hasMultipleOptionsSignal =
+        /pod[eé]s\s+pedirl[ao]|dorsales\s+disponibles|con\s+nombre\s+y\s+n[uú]mero|sin\s+nombre\s*\/|lisa\s*\(/i.test(fullCleanText);
+
       const isSingleDorsalProduct =
         !dorsalInfo.hasExplicitSinNombre &&
         nonSinNombreDorsals.length === 1 &&
-        (titleHasSinglePlayer || !/pod[eé]s\s+pedirl[ao]|dorsales\s+disponibles|con\s+nombre/i.test(fullCleanText));
+        (hasFixedPlayerInTitle || !hasMultipleOptionsSignal);
 
       let effectiveDorsalesArr = [];
       if (isSingleDorsalProduct) {
@@ -3380,11 +3396,21 @@
           available: true,
           extraPrice: 0
         }];
-      } else if (rawDorsals.length > 0) {
+      } else if (hasFixedPlayerInTitle && !hasMultipleOptionsSignal) {
+        const mPlayer = title.match(/\(\s*([^)]+#?\s*\d{1,3})\s*\)/) ||
+          title.match(/\b((?:MARADONA|MESSI|RIQUELME|PALERMO|ORTEGA|AIMAR|BATISTUTA|CANIGGIA|RONALDINHO|RONALDO|ZIDANE|CR7|NEYMAR)\s*#?\s*\d{1,3})\b/i);
+        if (mPlayer && mPlayer[1]) {
+          effectiveDorsalesArr = [{
+            name: mPlayer[1].trim(),
+            available: true,
+            extraPrice: 0
+          }];
+        }
+      } else if (nonSinNombreDorsals.length > 0) {
         const hasSinNombre = rawDorsals.some(d => /^sin\s+nombre$/i.test(d.name));
         effectiveDorsalesArr = hasSinNombre
           ? rawDorsals
-          : [{ name: "Sin nombre", available: true, extraPrice: 0 }, ...rawDorsals];
+          : [{ name: "Sin nombre", available: true, extraPrice: 0 }, ...nonSinNombreDorsals];
       }
 
       const prices = parsePricesFromLines(rawLines, markup, isSingleDorsalProduct ? 0 : defaultDorsalExtra);

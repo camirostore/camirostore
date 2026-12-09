@@ -3283,6 +3283,16 @@
         return { dorsalesArr: [], formattedBlock: "" };
       }
 
+      // Si hay un único dorsal (es un modelo único con ese jugador/dorsal), no agregamos "Sin nombre"
+      // ni sumamos recargo extra: va directo con precio único de la prenda.
+      if (uniqueDorsals.length === 1) {
+        const singleName = uniqueDorsals[0];
+        return {
+          dorsalesArr: [{ name: singleName, available: true, extraPrice: 0 }],
+          formattedBlock: `📌 Dorsal: ${singleName}`
+        };
+      }
+
       const dorsalesArr = [
         { name: "Sin nombre", available: true, extraPrice: 0 },
         ...uniqueDorsals.map(name => ({
@@ -3440,6 +3450,16 @@
       const priceInfo = parsePricesFromLines(rawLines, markup, defaultDorsalExtra);
       const { sizesObj, summaryText } = parseSizesFromText(rawLines, fullText);
       const { dorsalesArr, formattedBlock: dorsalesBlock } = parseDorsalesFromLines(rawLines, priceInfo.dorsalExtra);
+
+      // Si el producto tiene un único dorsal (ej: Maradona #10) o ya viene especificado en el título,
+      // el precio de la prenda es el precio base único sin recargo adicional de dorsal.
+      const isSingleDorsalProduct = dorsalesArr.length === 1;
+      const effectiveBasePrice = priceInfo.basePrice;
+      const effectiveNamedPrice = isSingleDorsalProduct ? priceInfo.basePrice : priceInfo.namedPrice;
+      const effectiveDorsalesArr = isSingleDorsalProduct
+        ? dorsalesArr.map(d => ({ ...d, extraPrice: 0 }))
+        : dorsalesArr;
+
       const measuresBlock = parseMeasuresFromLines(rawLines, fullText);
       const categories = inferCategoriesFromText(title, fullText);
 
@@ -3508,12 +3528,12 @@
 
       return {
         name: title,
-        price: priceInfo.basePrice,
-        namedPrice: dorsalesArr.length ? priceInfo.namedPrice : 0,
-        dorsalExtra: dorsalesArr.length ? priceInfo.dorsalExtra : 0,
+        price: effectiveBasePrice,
+        namedPrice: effectiveDorsalesArr.length > 1 ? effectiveNamedPrice : 0,
+        dorsalExtra: effectiveDorsalesArr.length > 1 ? priceInfo.dorsalExtra : 0,
         categories,
         sizes: sizesObj,
-        dorsales: dorsalesArr,
+        dorsales: effectiveDorsalesArr,
         description: descSections.join("\n")
       };
     }
@@ -3665,7 +3685,7 @@
                 <div>
                   <div style="font-size:15px; font-weight:900;">${escapeAttr(item.name)}</div>
                   <div style="font-size:13px; font-weight:800; color:var(--success);">
-                    ${item.dorsales.length
+                    ${item.dorsales.length > 1
                       ? `Sin dorsal (Lisa): ${item.price ? formatARS(item.price) : 'No detectado'} · Con dorsal: ${formatARS(item.namedPrice)}`
                       : `Precio final: ${item.price ? formatARS(item.price) : 'No detectado'}`
                     }

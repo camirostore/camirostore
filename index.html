@@ -1398,4 +1398,463 @@
               <input type="text" id="set-alias" class="input" />
             </div>
             <div class="form-group">
-              <label>CVU
+              <label>CVU / CBU</label>
+              <input type="text" id="set-cvu" class="input" />
+            </div>
+            <div class="form-group">
+              <label>Titular de la cuenta</label>
+              <input type="text" id="set-holder" class="input" />
+            </div>
+          </div>
+
+          <h3 style="font-size:17px; font-weight:900; margin:18px 0 14px;">TARIFAS DE ENVÍO ($)</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Retiro en Villa Lugano ($)</label>
+              <input type="number" id="set-ship-pickup" class="input" />
+            </div>
+            <div class="form-group">
+              <label>Moto CABA ($)</label>
+              <input type="number" id="set-ship-moto" class="input" />
+            </div>
+            <div class="form-group">
+              <label>Correo Argentino Sucursal ($)</label>
+              <input type="number" id="set-ship-sucursal" class="input" />
+            </div>
+            <div class="form-group">
+              <label>Correo Argentino Domicilio ($)</label>
+              <input type="number" id="set-ship-domicilio" class="input" />
+            </div>
+          </div>
+
+          <h3 style="font-size:17px; font-weight:900; margin:18px 0 14px;">DESCUENTOS MAYORISTAS (% DE DESCUENTO)</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Desde 6 unidades (%)</label>
+              <input type="number" id="set-disc-6" class="input" />
+            </div>
+            <div class="form-group">
+              <label>Desde 12 unidades (%)</label>
+              <input type="number" id="set-disc-12" class="input" />
+            </div>
+            <div class="form-group">
+              <label>Desde 18 unidades (%)</label>
+              <input type="number" id="set-disc-18" class="input" />
+            </div>
+          </div>
+
+          <button type="button" class="btn-primary" style="width:100%; padding:14px; margin-top:10px;" onclick="saveSettings()">Guardar toda la configuración</button>
+        </div>
+      </div>
+
+      <!-- TAB 5: ORDERS -->
+      <div id="tab-orders" class="admin-section">
+        <div class="card-box">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
+            <h3 style="font-size:17px; font-weight:900;">PEDIDOS Y DESPACHOS</h3>
+            <button type="button" class="btn-secondary" onclick="loadOrders()">Actualizar</button>
+          </div>
+          <div id="admin-orders-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const FIREBASE_URL = "https://camirostore-7cfd1-default-rtdb.firebaseio.com";
+    let dbBasePrefix = "";
+
+    const DEFAULT_CATEGORIES = [
+      "Camisetas",
+      "Conjuntos",
+      "Shorts",
+      "Camperas",
+      "Camisetas niños",
+      "Conjuntos niños",
+      "Camisetas retro",
+      "Musculosas",
+      "Prendas retro",
+      "Prendas Argentina",
+      "Prendas River",
+      "Prendas Boca",
+      "Prendas Independiente",
+      "Prendas Racing",
+      "Prendas San Lorenzo",
+      "Prendas de afuera",
+      "Pantalones"
+    ];
+
+    const ADULT_SIZES = ["S", "M", "L", "XL", "XXL", "3XL", "4XL", "Único"];
+    const KIDS_SIZES = ["4", "6", "8", "10", "12", "14", "16"];
+
+    let state = {
+      products: [],
+      categories: [...DEFAULT_CATEGORIES],
+      selectedCategory: "Todos",
+      cart: JSON.parse(localStorage.getItem("camiro_cart") || "[]"),
+      settings: {
+        pin: "2026",
+        whatsapp: "5491123226505",
+        alias: "camirostore.mp",
+        cvu: "",
+        holder: "Graciela Inés Ramunno",
+        shipPickup: 0,
+        shipMoto: 4500,
+        shipSucursal: 6500,
+        shipDomicilio: 8500,
+        disc6: 10,
+        disc12: 15,
+        disc18: 20
+      },
+      orders: [],
+      formImages: [],
+      formSizes: {},
+      formDorsales: [],
+      selectedAdminIds: new Set(),
+      importedItems: []
+    };
+
+    function getDbPath(node) {
+      return `${FIREBASE_URL}${dbBasePrefix}/${node}.json`;
+    }
+
+    function formatARS(num) {
+      const n = Math.round(Number(num) || 0);
+      return "$" + n.toLocaleString("es-AR");
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
+    }
+
+    function normalizeProduct(id, raw) {
+      if (!raw || typeof raw !== "object") return null;
+      if (!raw.name && !raw.title && !raw.precio && !raw.price) return null;
+
+      let cats = [];
+      if (Array.isArray(raw.categories)) {
+        cats = raw.categories.filter(Boolean);
+      } else if (typeof raw.category === "string" && raw.category.trim()) {
+        cats = [raw.category.trim()];
+      } else if (typeof raw.categoria === "string" && raw.categoria.trim()) {
+        cats = [raw.categoria.trim()];
+      }
+      if (cats.length === 0) cats = ["Camisetas"];
+
+      let images = [];
+      if (Array.isArray(raw.images)) {
+        images = raw.images.filter(Boolean);
+      } else if (typeof raw.image === "string" && raw.image.trim()) {
+        images = [raw.image.trim()];
+      } else if (typeof raw.img === "string" && raw.img.trim()) {
+        images = [raw.img.trim()];
+      }
+
+      let sizes = {};
+      const rawSizes = raw.sizes || raw.talles;
+      if (rawSizes && typeof rawSizes === "object" && !Array.isArray(rawSizes)) {
+        sizes = { ...rawSizes };
+      } else if (Array.isArray(rawSizes)) {
+        rawSizes.forEach((s) => {
+          if (s) sizes[String(s)] = "stock";
+        });
+      }
+
+      let dorsales = [];
+      if (Array.isArray(raw.dorsales)) {
+        dorsales = raw.dorsales
+          .map((d) => {
+            if (typeof d === "string") return { name: d, price: 0 };
+            return { name: String(d.name || d.nombre || ""), price: Number(d.price ?? d.precio) || 0 };
+          })
+          .filter((d) => d.name);
+      }
+
+      return {
+        id: String(id),
+        name: String(raw.name || raw.title || raw.nombre || "Producto").trim(),
+        categories: cats,
+        price: Number(raw.price ?? raw.precio) || 0,
+        oldPrice: Number(raw.oldPrice ?? raw.precioAnterior) || 0,
+        badge: String(raw.badge || raw.etiqueta || ""),
+        images: images,
+        sizes: sizes,
+        dorsales: dorsales,
+        description: String(raw.description || raw.descripcion || ""),
+        createdAt: Number(raw.createdAt) || 0
+      };
+    }
+
+    function parseProductsContainer(rawContainer) {
+      if (!rawContainer || typeof rawContainer !== "object") return [];
+      const list = [];
+      Object.entries(rawContainer).forEach(([key, val]) => {
+        const norm = normalizeProduct(key, val);
+        if (norm) list.push(norm);
+      });
+      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      return list;
+    }
+
+    function fetchWithTimeout(url, ms = 12000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+    }
+
+    async function initStore() {
+      updateCartBadge();
+
+      // 1. Paint immediately from cache / defaults so UI is never blank
+      try {
+        const cachedCats = JSON.parse(localStorage.getItem("camiro_categories_cache") || "null");
+        if (Array.isArray(cachedCats) && cachedCats.length > 0) {
+          state.categories = cachedCats;
+        }
+        const cachedProds = JSON.parse(localStorage.getItem("camiro_products_cache") || "[]");
+        if (Array.isArray(cachedProds) && cachedProds.length > 0) {
+          state.products = cachedProds;
+        }
+      } catch (e) {}
+
+      applySettingsToUI();
+      renderCategoryBar();
+      if (state.products.length > 0) {
+        renderCatalog();
+      } else {
+        document.getElementById("catalog-status").textContent = "Sincronizando productos...";
+      }
+
+      // 2. Load lightweight settings & categories first (non-blocking)
+      fetchWithTimeout(`${FIREBASE_URL}/settings.json`, 8000)
+        .then((r) => r.json())
+        .then((setRes) => {
+          if (setRes && typeof setRes === "object") {
+            state.settings = { ...state.settings, ...setRes };
+            applySettingsToUI();
+          }
+        })
+        .catch(() => {});
+
+      fetchWithTimeout(`${FIREBASE_URL}/categories.json`, 8000)
+        .then((r) => r.json())
+        .then((catRes) => {
+          if (Array.isArray(catRes) && catRes.length > 0) {
+            state.categories = catRes.filter(Boolean);
+            localStorage.setItem("camiro_categories_cache", JSON.stringify(state.categories));
+            renderCategoryBar();
+          } else if (catRes && typeof catRes === "object") {
+            const vals = Object.values(catRes).filter(Boolean);
+            if (vals.length > 0) {
+              state.categories = vals;
+              localStorage.setItem("camiro_categories_cache", JSON.stringify(state.categories));
+              renderCategoryBar();
+            }
+          }
+        })
+        .catch(() => {});
+
+      // 3. Load products (with auto-discovery fallback if stored under a subfolder)
+      try {
+        const prodRes = await fetchWithTimeout(`${FIREBASE_URL}/products.json`, 20000)
+          .then((r) => r.json())
+          .catch(() => null);
+
+        let loadedProducts = parseProductsContainer(prodRes);
+
+        // If /products.json was empty/null, inspect root /.json to locate where existing data lives
+        if (loadedProducts.length === 0) {
+          const rootRes = await fetchWithTimeout(`${FIREBASE_URL}/.json`, 20000)
+            .then((r) => r.json())
+            .catch(() => null);
+
+          if (rootRes && typeof rootRes === "object") {
+            // Check if root itself holds products directly
+            const directRootProds = parseProductsContainer(rootRes);
+            if (directRootProds.length > 0) {
+              loadedProducts = directRootProds;
+            } else {
+              // Search 1 level deep (e.g., /camirostore/products or /store/products)
+              for (const [subKey, subVal] of Object.entries(rootRes)) {
+                if (!subVal || typeof subVal !== "object") continue;
+                if (subVal.products && typeof subVal.products === "object") {
+                  const nested = parseProductsContainer(subVal.products);
+                  if (nested.length > 0) {
+                    dbBasePrefix = `/${subKey}`;
+                    loadedProducts = nested;
+                    if (Array.isArray(subVal.categories) && subVal.categories.length > 0) {
+                      state.categories = subVal.categories.filter(Boolean);
+                      renderCategoryBar();
+                    }
+                    if (subVal.settings && typeof subVal.settings === "object") {
+                      state.settings = { ...state.settings, ...subVal.settings };
+                      applySettingsToUI();
+                    }
+                    break;
+                  }
+                } else {
+                  const nestedDirect = parseProductsContainer(subVal);
+                  if (nestedDirect.length > 0 && subKey !== "orders") {
+                    dbBasePrefix = "";
+                    loadedProducts = nestedDirect;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        if (loadedProducts.length > 0 || prodRes !== null) {
+          state.products = loadedProducts;
+          localStorage.setItem("camiro_products_cache", JSON.stringify(loadedProducts));
+        }
+      } catch (err) {}
+
+      renderCategoryBar();
+      renderCatalog();
+    }
+
+    function applySettingsToUI() {
+      const wa = (state.settings.whatsapp || "5491123226505").replace(/\D/g, "");
+      document.getElementById("footer-wa-link").href = `https://wa.me/${wa}`;
+      document.getElementById("float-wa-link").href = `https://wa.me/${wa}?text=${encodeURIComponent("Hola CAMIROSTORE! Tengo una consulta.")}`;
+      document.getElementById("wholesale-hint").textContent =
+        `Mayorista: ${state.settings.disc6}% (+6 u.) · ${state.settings.disc12}% (+12 u.) · ${state.settings.disc18}% (+18 u.)`;
+      document.getElementById("info-wholesale-text").textContent =
+        `Combiná modelos, talles y categorías en el carrito: ${state.settings.disc6}% OFF desde 6 unidades, ${state.settings.disc12}% OFF desde 12 unidades y ${state.settings.disc18}% OFF desde 18 unidades.`;
+    }
+
+    function renderCategoryBar() {
+      const bar = document.getElementById("category-bar");
+      const allCats = ["Todos", ...state.categories];
+      bar.innerHTML = allCats
+        .map(
+          (cat) => `
+          <button class="cat-pill ${state.selectedCategory === cat ? "active" : ""}" onclick="selectCategory('${cat.replace(/'/g, "\\'")}')">
+            ${cat}
+          </button>`
+        )
+        .join("");
+    }
+
+    function selectCategory(cat) {
+      state.selectedCategory = cat;
+      renderCategoryBar();
+      renderCatalog();
+    }
+
+    function getOrderedSizes(sizesObj) {
+      const order = [...ADULT_SIZES, ...KIDS_SIZES];
+      return Object.entries(sizesObj || {})
+        .filter(([, st]) => st === "stock" || st === "out")
+        .sort((a, b) => {
+          const ia = order.indexOf(a[0]);
+          const ib = order.indexOf(b[0]);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+    }
+
+    function renderCatalog() {
+      const grid = document.getElementById("product-grid");
+      const statusEl = document.getElementById("catalog-status");
+      const query = (document.getElementById("search-input").value || "").trim().toLowerCase();
+
+      const filtered = state.products.filter((p) => {
+        const matchCat =
+          state.selectedCategory === "Todos" ||
+          (Array.isArray(p.categories) && p.categories.includes(state.selectedCategory));
+        const matchSearch =
+          !query ||
+          p.name.toLowerCase().includes(query) ||
+          (p.description && p.description.toLowerCase().includes(query)) ||
+          p.categories.some((c) => c.toLowerCase().includes(query));
+        return matchCat && matchSearch;
+      });
+
+      statusEl.textContent = `${filtered.length} ${filtered.length === 1 ? "producto" : "productos"} ${
+        state.selectedCategory !== "Todos" ? `en ${state.selectedCategory}` : "disponibles"
+      }`;
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:50px 20px; color:var(--text-muted);">No se encontraron prendas disponibles en esta sección.</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered
+        .map((p) => {
+          const hasExtraDorsal = Array.isArray(p.dorsales) && p.dorsales.some((d) => Number(d.price) > 0);
+          const minPrice = p.price;
+          const sizeEntries = getOrderedSizes(p.sizes);
+          const sizesHtml = sizeEntries
+            .map(([sz, st]) => `<span class="mini-size ${st === "out" ? "out" : ""}">${sz}</span>`)
+            .join("");
+
+          const imgHtml =
+            p.images && p.images.length > 0
+              ? `<img src="${p.images[0]}" alt="${p.name.replace(/"/g, "&quot;")}" loading="lazy" />`
+              : `<div class="card-placeholder">CAMIROSTORE.</div>`;
+
+          return `
+            <article class="product-card">
+              <div class="card-img-wrap" onclick="openProductDetail('${p.id}')">
+                ${p.badge ? `<span class="card-badge">${p.badge}</span>` : ""}
+                ${imgHtml}
+              </div>
+              <div class="card-body">
+                <div class="card-cats">${p.categories.join(" · ")}</div>
+                <h3 class="card-title" onclick="openProductDetail('${p.id}')">${p.name}</h3>
+                <div class="card-price-row">
+                  <span class="card-price">${hasExtraDorsal ? "Desde " : ""}${formatARS(minPrice)}</span>
+                  ${p.oldPrice > minPrice ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}
+                </div>
+                ${sizesHtml ? `<div class="card-sizes">${sizesHtml}</div>` : ""}
+                <button class="card-cta" onclick="openProductDetail('${p.id}')">Elegir talle</button>
+              </div>
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    /* PRODUCT DETAIL */
+    let currentDetailState = {
+      product: null,
+      size: "",
+      dorsalIndex: 0
+    };
+
+    function openProductDetail(id) {
+      const p = state.products.find((item) => item.id === id);
+      if (!p) return;
+
+      const sizeEntries = getOrderedSizes(p.sizes);
+      const firstAvail = sizeEntries.find(([, st]) => st === "stock");
+      currentDetailState = {
+        product: p,
+        size: firstAvail ? firstAvail[0] : sizeEntries[0] ? sizeEntries[0][0] : "Único",
+        dorsalIndex: 0
+      };
+
+      renderProductDetail();
+      document.getElementById("product-modal").classList.add("open");
+    }
+
+    function renderProductDetail() {
+      const p = currentDetailState.product;
+      if (!p) return;
+
+      const dorsales = Array.isArray(p.dorsales) ? p.dorsales : [];
+      const selectedDorsal = dorsales[currentDetailState.dorsalIndex] || null;
+      const surcharge = selectedDorsal ? Number(selectedDorsal.price) || 0 : 0;
+      const activePrice = p.price + surcharge;
+
+      const p6 = Math.round(activePrice * (1 - state.settings.disc6 / 100));
+      const p12 = Math.round(activePrice * (1 - state.settings.disc12 / 100));
+      const p18 = Math.round(activePrice * (1

@@ -3216,37 +3216,63 @@
       let inDorsalBlock = false;
 
       const isDorsalHeader = low =>
-        /^(?:dorsales?|estampados?|jugadores?|nombres?\s+disponibles?)\b/i.test(low) ||
-        /(?:pod[eé]s\s+pedirl[ao]\s+con\s+los\s+siguientes\s+nombres|disponible\s+con\s+los\s+siguientes\s+nombres|con\s+nombre\s+y\s+n[uú]mero\s+de)/i.test(low);
+        /^(?:dorsales?|estampados?|jugadores?|nombres?\s+disponibles?|con\s+dorsal)\b/i.test(low) ||
+        /(?:pod[eé]s\s+pedirl[ao]\s+con\s+los\s+siguientes\s+nombres|disponible\s+con\s+los\s+siguientes\s+nombres|con\s+nombre\s+y\s+n[uú]mero\s+de|dorsales\s+disponibles)/i.test(low);
 
-      for (const rawLine of lines) {
-        const line = stripAllEmojis(rawLine);
-        const low = line.toLowerCase();
+      const isStopSectionLine = low =>
+        /^(?:medidas?|talles?|precio|precios|\$|tela|escudo|cuello|bolsillo|cintura|etiqueta|no\s+personalizable|se\s+puede\s+personalizar|publicidad|calidad|env[ií]os?|transferencia)\b/i.test(low);
+
+      for (let i = 0; i < lines.length; i++) {
+        const rawLine = lines[i];
+        const clean = stripAllEmojis(rawLine);
+        const low = clean.toLowerCase();
+
+        if (!clean) continue;
 
         if (isDorsalHeader(low)) {
           inDorsalBlock = true;
           if (low.includes("solo por pedido") || low.includes("a pedido")) {
             soloPorPedido = true;
           }
-          const afterColon = line.split(/:/).slice(1).join(":");
-          if (afterColon && afterColon.trim()) {
-            const cleanPart = afterColon.replace(/\(?\s*solo\s+por\s+pedido\s*\)?/gi, "").trim();
+          const afterColon = clean.split(/:/).slice(1).join(":");
+          if (afterColon && afterColon.trim() && !/^\$?\s*\d/.test(afterColon.trim())) {
+            const cleanPart = afterColon.replace(/\(?\s*(?:solo\s+por\s+pedido|entrega\s+inmediata|a\s+pedido)\s*\)?/gi, "").trim();
             cleanPart.split(/,|\/|\|/).forEach(item => {
-              const t = stripAllEmojis(item);
-              if (t && t.length >= 2 && !isPriceOrCurveLine(t)) dorsalesNames.push(t);
+              const t = stripAllEmojis(item).replace(/^(?:sin\s+nombre|lisa)$/i, "").trim();
+              if (t && t.length >= 2 && !isPriceOrCurveLine(t) && !isMeasureDimensionLine(t)) {
+                dorsalesNames.push(t);
+              }
             });
-            inDorsalBlock = false;
+          }
+          continue;
+        }
+
+        // Detectar líneas individuales con formato de dorsal (ej: "✨ Messi #10", "Messi #10", "Julián Álvarez #9")
+        const looksLikeSingleDorsal =
+          (/^✨/.test(cleanSupplierText(rawLine)) ||
+           (/^[A-Za-zÁÉÍÓÚÑáéíóúñ.\s]{2,28}\s*#\s*\d{1,3}$/.test(clean) && !/\b(?:talle|cintura|largo|axila|sisa|precio|curva)\b/i.test(low)));
+
+        if (looksLikeSingleDorsal && !isMeasureDimensionLine(clean) && !isPriceOrCurveLine(clean)) {
+          inDorsalBlock = true;
+          const cleanDorsal = clean
+            .replace(/\(?\s*(?:solo\s+por\s+pedido|entrega\s+inmediata|a\s+pedido)\s*\)?/gi, "")
+            .trim();
+          if (cleanDorsal && !/^(?:sin\s+nombre|lisa)$/i.test(cleanDorsal)) {
+            dorsalesNames.push(cleanDorsal);
           }
           continue;
         }
 
         if (inDorsalBlock) {
-          if (!line || /^(medidas|talles|precio|\$|tela|escudo|cuello|bolsillo|cintura|etiqueta|no personalizable|se puede personalizar|publicidad|calidad)/i.test(low) || isMeasureDimensionLine(line) || isPriceOrCurveLine(line)) {
+          if (isStopSectionLine(low) || isMeasureDimensionLine(clean) || isPriceOrCurveLine(clean)) {
             inDorsalBlock = false;
           } else {
-            line.split(/,|\/|\|/).forEach(item => {
-              const t = stripAllEmojis(item);
-              if (t && t.length >= 2 && !isPriceOrCurveLine(t)) dorsalesNames.push(t);
+            const cleanPart = clean.replace(/\(?\s*(?:solo\s+por\s+pedido|entrega\s+inmediata|a\s+pedido)\s*\)?/gi, "").trim();
+            cleanPart.split(/,|\/|\|/).forEach(item => {
+              const t = stripAllEmojis(item).replace(/^(?:sin\s+nombre|lisa)$/i, "").trim();
+              if (t && t.length >= 2 && !isPriceOrCurveLine(t) && !isMeasureDimensionLine(t)) {
+                dorsalesNames.push(t);
+              }
             });
           }
         }
@@ -3323,17 +3349,17 @@
         // Caso especial: medidas etiquetadas con cintura reposo, cintura estirada y largo
         const reposoM = body.match(/cintura\s*reposo\s*(\d+(?:[.,]\d+)?)/i) || body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*cintura\s*reposo/i);
         const estiradaM = body.match(/cintura\s*estirada\s*(\d+(?:[.,]\d+)?)/i) || body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*cintura\s*estirada/i);
-        const largoM = body.match(/largo(?:\s*total)?\s*(\d+(?:[.,]\d+)?)/i) || body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*largo/i);
-
-        if (reposoM && estiradaM && largoM) {
-          detectedHeaderType = "bottom3";
-          return `📏 ${sizePrefix}${reposoM[1]} cm x ${estiradaM[1]} cm x ${largoM[1]} cm`;
-        }
-
-        // Caso: "50 cm de axila a axila / 72 cm espalda largo" -> "50 cm x 72 cm"
-        const axilaLargoM = body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(?:de\s*)?(?:axila\s*a\s*axila|sisa|t[oó]rax|torax|ancho)\s*[\/\-x]?\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(?:espalda|largo)/i);
+        // Caso: "50 cm de axila a axila / 72 cm espalda largo" o "52 cm de axila a axila 74 cm de espalda de largo" -> "50 cm x 72 cm"
+        const axilaLargoM = body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(?:de\s*)?(?:axila\s*(?:a\s*axila)?|sisa|t[oó]rax|torax|ancho)[\s\/\-x,]*(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(?:de\s*)?(?:espalda|largo)/i);
         if (axilaLargoM) {
           return `📏 ${sizePrefix}${axilaLargoM[1]} cm x ${axilaLargoM[2]} cm`;
+        }
+
+        // Caso general de dos o tres números de medida con texto descriptivo intermedio (ej: "52 cm ... 74 cm ...")
+        const twoOrThreeNums = body.match(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\D+?(\d+(?:[.,]\d+)?)\s*(?:cm)?(?:\D+?(\d+(?:[.,]\d+)?)\s*(?:cm)?)?/i);
+        if (twoOrThreeNums && !/\b(?:cintura\s*reposo|cintura\s*estirada)\b/i.test(body)) {
+          const [, a, b, c] = twoOrThreeNums;
+          return `📏 ${sizePrefix}${c ? `${a} cm x ${b} cm x ${c} cm` : `${a} cm x ${b} cm`}`;
         }
 
         // Normalizar formato "51x72" o "51 x 72" a "51 cm x 72 cm"
@@ -3423,8 +3449,8 @@
       let inSkipSection = false;
 
       const isDorsalHeader = low =>
-        /^(?:dorsales?|estampados?|jugadores?|nombres?\s+disponibles?)\b/i.test(low) ||
-        /(?:pod[eé]s\s+pedirl[ao]\s+con\s+los\s+siguientes\s+nombres|disponible\s+con\s+los\s+siguientes\s+nombres|con\s+nombre\s+y\s+n[uú]mero\s+de)/i.test(low);
+        /^(?:dorsales?|estampados?|jugadores?|nombres?\s+disponibles?|con\s+dorsal)\b/i.test(low) ||
+        /(?:pod[eé]s\s+pedirl[ao]\s+con\s+los\s+siguientes\s+nombres|disponible\s+con\s+los\s+siguientes\s+nombres|con\s+nombre\s+y\s+n[uú]mero\s+de|dorsales\s+disponibles)/i.test(low);
 
       for (let i = 0; i < rawLines.length; i++) {
         if (i === titleLineIdx) continue;
@@ -3435,12 +3461,16 @@
         if (!clean) continue;
         if (PROMO_HEADER_REGEX.test(clean)) continue;
 
-        if (isDorsalHeader(low) || /^medidas?\b/i.test(low)) {
-          inSkipSection = true;
+        const isSingleDorsalItem =
+          /^✨/.test(rawLines[i]) ||
+          (/^[A-Za-zÁÉÍÓÚÑáéíóúñ.\s]{2,28}\s*#\s*\d{1,3}$/.test(clean) && !/\b(?:talle|cintura|largo|axila|sisa|precio|curva)\b/i.test(low));
+
+        if (isDorsalHeader(low) || /^medidas?\b/i.test(low) || isSingleDorsalItem) {
+          inSkipSection = isDorsalHeader(low) || /^medidas?\b/i.test(low);
           continue;
         }
         if (inSkipSection) {
-          if (isMeasureDimensionLine(clean) || (!low.includes(":") && clean.split(" ").length <= 4 && !/tela|escudo|cuello|bolsillo|cintura|etiqueta|personalizable|color|anticipaci|ruedo|cord[oó]n|publicidad/i.test(low))) {
+          if (isMeasureDimensionLine(clean) || (!low.includes(":") && clean.split(" ").length <= 5 && !/tela|escudo|cuello|bolsillo|cintura|etiqueta|personalizable|color|anticipaci|ruedo|cord[oó]n|publicidad/i.test(low))) {
             continue;
           } else {
             inSkipSection = false;

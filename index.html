@@ -45,6 +45,27 @@
     .cat-pill.active { background:#000; color:#fff; border-color:#000; }
 
     .container { max-width:1280px; margin:0 auto; padding:22px 18px 60px; }
+
+    /* 3 CATEGORY COVERS */
+    .covers-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; margin-bottom:28px; }
+    @media (max-width:768px) { .covers-grid { grid-template-columns:1fr; gap:12px; } }
+    .cover-card {
+      position:relative; height:190px; border-radius:14px; overflow:hidden; background:#141414;
+      border:1px solid var(--border); cursor:pointer; display:flex; align-items:flex-end;
+    }
+    @media (max-width:768px) { .cover-card { height:130px; } }
+    .cover-card img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:transform .3s ease; opacity:.82; }
+    .cover-card:hover img { transform:scale(1.05); }
+    .cover-overlay {
+      position:relative; z-index:2; width:100%; padding:18px;
+      background:linear-gradient(to top, rgba(0,0,0,.85) 0%, rgba(0,0,0,.35) 60%, transparent 100%);
+      color:#fff; display:flex; align-items:flex-end; justify-content:space-between; gap:10px;
+    }
+    .cover-title { font-size:18px; font-weight:900; letter-spacing:-.3px; text-transform:uppercase; }
+    .cover-sub { font-size:12px; opacity:.85; margin-top:2px; }
+    .cover-cta { background:#fff; color:#000; font-size:11.5px; font-weight:800; padding:6px 12px; border-radius:999px; white-space:nowrap; }
+
+    .section-heading { font-size:17px; font-weight:900; letter-spacing:-.3px; text-transform:uppercase; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
     .catalog-meta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:16px; font-size:13px; color:var(--muted); }
     .product-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:18px; }
     .product-card { border:1px solid var(--border); border-radius:12px; overflow:hidden; background:#fff; display:flex; flex-direction:column; transition:transform .15s, border-color .15s; }
@@ -139,6 +160,8 @@
     .preview-img-del { position:absolute; top:-6px; right:-6px; width:21px; height:21px; border-radius:50%; border:none; background:#000; color:#fff; font-size:11px; font-weight:800; }
     .admin-prod-row { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px; background:#fff; }
     .admin-prod-row img { width:50px; height:50px; border-radius:8px; object-fit:cover; background:var(--surface); flex-shrink:0; }
+    .star-btn { border:1px solid var(--border); background:#fff; border-radius:8px; width:32px; height:32px; font-size:16px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .star-btn.active { background:#111; color:#ffd54f; border-color:#111; }
     .imported-card { border:1.5px solid #000; border-radius:12px; padding:16px; margin-bottom:16px; background:#fff; }
     .imported-preview-text { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px; font-size:13px; line-height:1.5; white-space:pre-line; margin:10px 0; }
     .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); z-index:12000; background:#000; color:#fff; padding:11px 18px; border-radius:999px; font-size:13px; font-weight:700; box-shadow:0 10px 28px rgba(0,0,0,.25); display:none; }
@@ -165,13 +188,17 @@
   </header>
 
   <main class="container">
-    <div class="catalog-meta">
+    <div id="home-covers-section"></div>
+    <div id="home-featured-section"></div>
+
+    <div class="catalog-meta" id="catalog-top-anchor">
       <span id="catalog-status">Cargando catálogo...</span>
-      <span id="wholesale-hint">Descuentos mayoristas desde 6 unidades</span>
+      <span id="wholesale-hint">Mayorista: $1.000 OFF c/u (+6 u.) · $2.000 OFF c/u (+12 u.) · $3.000 OFF c/u (+18 u.)</span>
     </div>
     <div class="product-grid" id="product-grid"></div>
+
     <div class="info-grid">
-      <div class="info-card"><h3>Descuento Mayorista Automático</h3><p id="info-wholesale-text">Combiná modelos, talles y categorías en el carrito para activar el descuento por cantidad (+6, +12 y +18 unidades).</p></div>
+      <div class="info-card"><h3>Descuento Mayorista Automático</h3><p id="info-wholesale-text">Combiná modelos, talles y categorías en el carrito: $1.000 de descuento por prenda desde 6 unidades, $2.000 por prenda desde 12 unidades y $3.000 por prenda desde 18 unidades.</p></div>
       <div class="info-card"><h3>Envíos y Entregas</h3><p>Moto en CABA y envíos a todo el país por Correo Argentino (a sucursal o domicilio). Retiro sin cargo en Villa Lugano, CABA.</p></div>
       <div class="info-card"><h3>Compra Directa por WhatsApp</h3><p>Pagos únicamente por transferencia bancaria / Mercado Pago. Armás tu pedido acá y lo coordinamos por WhatsApp.</p></div>
     </div>
@@ -207,50 +234,57 @@
     </div>
   </div>
 
+  <!-- BULK EDIT MODAL -->
   <div class="modal-bg" id="bulk-modal" onclick="closeModalOnBg(event, 'bulk-modal')">
-    <div class="modal-box" style="max-width:700px;">
+    <div class="modal-box" style="max-width:720px;">
       <button class="modal-close" onclick="closeModal('bulk-modal')">✕</button>
-      <h2 style="font-size:18px; font-weight:900; margin-bottom:12px;">EDICIÓN MASIVA (<span id="bulk-count-title">0</span> productos)</h2>
+      <h2 style="font-size:18px; font-weight:900; margin-bottom:4px;">EDICIÓN MASIVA (<span id="bulk-count-title">0</span> productos)</h2>
+      <p style="font-size:12.5px; color:var(--muted); margin-bottom:14px;">Completá solo los campos que quieras modificar en los productos seleccionados.</p>
       <div class="form-grid">
         <div class="form-group"><label>Categorías</label><select id="bulk-cat-mode" class="input"><option value="">Sin cambios</option><option value="add">Agregar categoría</option><option value="remove">Quitar categoría</option><option value="replace">Reemplazar por categoría</option></select></div>
         <div class="form-group"><label>Categoría objetivo</label><select id="bulk-cat-target" class="input"></select></div>
       </div>
       <div class="form-grid">
-        <div class="form-group"><label>Precio Base</label><select id="bulk-price-mode" class="input"><option value="">Sin cambios</option><option value="set">Fijar monto ($)</option><option value="add">Sumar/Restar ($)</option><option value="pct">Porcentaje (%)</option></select></div>
-        <div class="form-group"><label>Valor</label><input type="number" id="bulk-price-val" class="input" placeholder="Ej: 3000" /></div>
+        <div class="form-group"><label>Precio Base</label><select id="bulk-price-mode" class="input"><option value="">Sin cambios</option><option value="set">Fijar monto ($)</option><option value="add">Sumar / Restar monto ($)</option><option value="pct">Aumentar / Bajar (%)</option></select></div>
+        <div class="form-group"><label>Valor (ej: 38000, 3000, -2000, 15)</label><input type="number" id="bulk-price-val" class="input" placeholder="Ej: 3000" /></div>
       </div>
       <div class="form-grid">
-        <div class="form-group"><label>Etiqueta</label><select id="bulk-badge" class="input"><option value="">Sin cambios</option><option value="NONE">Quitar</option><option value="NUEVO">NUEVO</option><option value="PROMO">PROMO</option><option value="ÚLTIMOS">ÚLTIMOS</option></select></div>
+        <div class="form-group"><label>Etiqueta</label><select id="bulk-badge" class="input"><option value="">Sin cambios</option><option value="NONE">Quitar etiqueta</option><option value="NUEVO">NUEVO</option><option value="PROMO">PROMO</option><option value="ÚLTIMOS">ÚLTIMOS</option></select></div>
+        <div class="form-group"><label>Producto Destacado (Portada)</label><select id="bulk-featured" class="input"><option value="">Sin cambios</option><option value="true">⭐ Marcar como destacado</option><option value="false">Quitar de destacados</option></select></div>
+      </div>
+      <div class="form-grid">
         <div class="form-group"><label>Talle puntual</label><div style="display:flex; gap:6px;"><select id="bulk-size-name" class="input"><option value="">Sin cambios</option><option value="S">S</option><option value="M">M</option><option value="L">L</option><option value="XL">XL</option><option value="XXL">XXL</option><option value="3XL">3XL</option><option value="4XL">4XL</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="14">14</option><option value="16">16</option></select><select id="bulk-size-state" class="input"><option value="stock">En stock</option><option value="out">Sin stock</option><option value="none">No aplica</option></select></div></div>
+        <div class="form-group"><label>Dorsales</label><div style="display:flex; gap:6px;"><select id="bulk-dorsal-mode" class="input"><option value="">Sin cambios</option><option value="add">Agregar/Actualizar</option><option value="remove">Quitar</option><option value="clear">Eliminar todos</option></select><input type="text" id="bulk-dorsal-name" class="input" placeholder="Messi #10" /><input type="number" id="bulk-dorsal-price" class="input" placeholder="2000" style="max-width:85px;" /></div></div>
       </div>
       <div class="form-grid">
-        <div class="form-group"><label>Dorsales</label><select id="bulk-dorsal-mode" class="input"><option value="">Sin cambios</option><option value="add">Agregar/Actualizar</option><option value="remove">Quitar</option><option value="clear">Eliminar todos</option></select></div>
-        <div class="form-group"><label>Dorsal + Recargo ($)</label><div style="display:flex; gap:6px;"><input type="text" id="bulk-dorsal-name" class="input" placeholder="Messi #10" /><input type="number" id="bulk-dorsal-price" class="input" placeholder="2000" style="max-width:95px;" /></div></div>
+        <div class="form-group"><label>Buscar texto en Nombre / Desc.</label><input type="text" id="bulk-find-text" class="input" placeholder="Ej: 2025" /></div>
+        <div class="form-group"><label>Reemplazar por</label><input type="text" id="bulk-replace-text" class="input" placeholder="Ej: 2026" /></div>
       </div>
-      <div class="form-grid">
-        <div class="form-group"><label>Buscar texto</label><input type="text" id="bulk-find-text" class="input" placeholder="2025" /></div>
-        <div class="form-group"><label>Reemplazar por</label><input type="text" id="bulk-replace-text" class="input" placeholder="2026" /></div>
-      </div>
-      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
-        <button class="btn-secondary" onclick="closeModal('bulk-modal')">Cancelar</button>
-        <button class="btn-primary" onclick="applyBulkEdit()">Aplicar cambios</button>
+      <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:14px;">
+        <button type="button" class="btn-danger" onclick="deleteSelectedBulk()">Eliminar seleccionados</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn-secondary" onclick="closeModal('bulk-modal')">Cancelar</button>
+          <button type="button" class="btn-primary" id="bulk-apply-btn" onclick="applyBulkEdit()">Aplicar cambios</button>
+        </div>
       </div>
     </div>
   </div>
 
+  <!-- ADMIN PANEL -->
   <div id="admin-modal">
     <div class="admin-topbar">
       <div class="admin-header-row"><h2>ADMINISTRAR TIENDA</h2><button class="modal-close" style="position:static;" onclick="closeAdminPanel()">✕</button></div>
       <div class="admin-tabs">
         <button class="admin-tab active" data-tab="tab-products" onclick="switchAdminTab('tab-products', this)">Productos</button>
         <button class="admin-tab" data-tab="tab-import" onclick="switchAdminTab('tab-import', this)">⚡ Cargar desde Texto</button>
-        <button class="admin-tab" data-tab="tab-categories" onclick="switchAdminTab('tab-categories', this)">Categorías</button>
+        <button class="admin-tab" data-tab="tab-categories" onclick="switchAdminTab('tab-categories', this)">Categorías y Portadas</button>
         <button class="admin-tab" data-tab="tab-settings" onclick="switchAdminTab('tab-settings', this)">Envíos, Mayorista y Pago</button>
         <button class="admin-tab" data-tab="tab-orders" onclick="switchAdminTab('tab-orders', this)">Pedidos</button>
       </div>
     </div>
 
     <div class="admin-content">
+      <!-- TAB 1: PRODUCTS -->
       <div id="tab-products" class="admin-section active">
         <div class="card-box">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
@@ -264,6 +298,12 @@
             <div class="form-group"><label>Precio base / Lisa ($) *</label><input type="number" id="prod-price" class="input" placeholder="35000" /></div>
             <div class="form-group"><label>Precio tachado (opcional)</label><input type="number" id="prod-old-price" class="input" placeholder="42000" /></div>
             <div class="form-group"><label>Etiqueta</label><select id="prod-badge" class="input"><option value="">Ninguna</option><option value="NUEVO">NUEVO</option><option value="PROMO">PROMO</option><option value="ÚLTIMOS">ÚLTIMOS</option></select></div>
+          </div>
+          <div class="form-group">
+            <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" id="prod-featured" style="width:17px; height:17px;" />
+              <span>⭐ Producto destacado (aparece arriba en portada de inicio)</span>
+            </label>
           </div>
           <div class="form-group">
             <label>Fotos del producto</label>
@@ -303,20 +343,30 @@
 
         <div class="card-box">
           <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-            <h3 style="font-size:16px; font-weight:900;">CATÁLOGO ACTUAL (<span id="admin-total-count">0</span>)</h3>
-            <div style="display:flex; gap:6px;">
+            <div>
+              <h3 style="font-size:16px; font-weight:900;">CATÁLOGO ACTUAL (<span id="admin-total-count">0</span>)</h3>
+              <div id="admin-missing-photo-hint" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button type="button" class="btn-secondary" onclick="toggleSelectVisibleAdmin()">Seleccionar visibles</button>
+              <button type="button" class="btn-secondary" id="clear-select-btn" onclick="clearAdminSelection()" style="display:none;">Deseleccionar</button>
               <button type="button" class="btn-primary" id="bulk-edit-btn" onclick="openBulkModal()" style="display:none;">Editar masivamente (0)</button>
             </div>
           </div>
           <div class="form-grid" style="margin-bottom:12px;">
-            <input type="text" id="admin-search" class="input" placeholder="Filtrar por nombre..." oninput="renderAdminProductList()" />
+            <input type="text" id="admin-search" class="input" placeholder="Buscar por palabras (ej: short river)..." oninput="renderAdminProductList()" />
             <select id="admin-cat-filter" class="input" onchange="renderAdminProductList()"></select>
+            <select id="admin-photo-filter" class="input" onchange="renderAdminProductList()">
+              <option value="all">Todas las fotos (Con y sin foto)</option>
+              <option value="no-photo">Sin foto (Falta cargar)</option>
+              <option value="with-photo">Con foto</option>
+            </select>
           </div>
           <div id="admin-product-list"></div>
         </div>
       </div>
 
+      <!-- TAB 2: TEXT IMPORTER -->
       <div id="tab-import" class="admin-section">
         <div class="card-box">
           <h3 style="font-size:17px; font-weight:900; margin-bottom:4px;">⚡ CARGAR DESDE TEXTO (FORMATO CAMIROSTORE)</h3>
@@ -334,7 +384,21 @@
         <div id="import-results-container"></div>
       </div>
 
+      <!-- TAB 3: CATEGORIES & COVERS -->
       <div id="tab-categories" class="admin-section">
+        <div class="card-box">
+          <h3 style="font-size:16px; font-weight:900; margin-bottom:4px;">3 PORTADAS DE CATEGORÍAS EN INICIO</h3>
+          <p style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">Elegí las 3 categorías que aparecen primero como portadas al entrar a la página. Si dejás la foto vacía, toma automáticamente la foto del primer producto de esa categoría.</p>
+          <div class="form-group">
+            <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" id="set-show-covers" checked style="width:17px; height:17px;" />
+              <span>Mostrar las 3 portadas al entrar a la tienda</span>
+            </label>
+          </div>
+          <div id="covers-admin-slots" class="form-grid" style="margin-bottom:12px;"></div>
+          <button type="button" class="btn-primary" onclick="saveHomeCovers()">Guardar portadas de inicio</button>
+        </div>
+
         <div class="card-box">
           <h3 style="font-size:16px; font-weight:900; margin-bottom:10px;">GESTIONAR CATEGORÍAS</h3>
           <div style="display:flex; gap:8px; margin-bottom:14px;">
@@ -345,6 +409,7 @@
         </div>
       </div>
 
+      <!-- TAB 4: SETTINGS -->
       <div id="tab-settings" class="admin-section">
         <div class="card-box">
           <h3 style="font-size:16px; font-weight:900; margin-bottom:12px;">SEGURIDAD Y WHATSAPP</h3>
@@ -365,16 +430,17 @@
             <div class="form-group"><label>Correo Sucursal ($)</label><input type="number" id="set-ship-sucursal" class="input" /></div>
             <div class="form-group"><label>Correo Domicilio ($)</label><input type="number" id="set-ship-domicilio" class="input" /></div>
           </div>
-          <h3 style="font-size:16px; font-weight:900; margin:14px 0 10px;">DESCUENTOS MAYORISTAS (%)</h3>
+          <h3 style="font-size:16px; font-weight:900; margin:14px 0 10px;">DESCUENTOS MAYORISTAS ($ DE DESCUENTO POR PRENDA)</h3>
           <div class="form-grid">
-            <div class="form-group"><label>Desde 6 u. (%)</label><input type="number" id="set-disc-6" class="input" /></div>
-            <div class="form-group"><label>Desde 12 u. (%)</label><input type="number" id="set-disc-12" class="input" /></div>
-            <div class="form-group"><label>Desde 18 u. (%)</label><input type="number" id="set-disc-18" class="input" /></div>
+            <div class="form-group"><label>Desde 6 unidades ($ OFF c/u)</label><input type="number" id="set-disc-6" class="input" /></div>
+            <div class="form-group"><label>Desde 12 unidades ($ OFF c/u)</label><input type="number" id="set-disc-12" class="input" /></div>
+            <div class="form-group"><label>Desde 18 unidades ($ OFF c/u)</label><input type="number" id="set-disc-18" class="input" /></div>
           </div>
           <button type="button" class="btn-primary" style="width:100%; padding:13px; margin-top:8px;" onclick="saveSettings()">Guardar configuración</button>
         </div>
       </div>
 
+      <!-- TAB 5: ORDERS -->
       <div id="tab-orders" class="admin-section">
         <div class="card-box">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
@@ -399,12 +465,30 @@
     let state = {
       products: [], categories: [...DEFAULT_CATEGORIES], selectedCategory: "Todos",
       cart: JSON.parse(localStorage.getItem("camiro_cart") || "[]"),
-      settings: { pin:"2026", whatsapp:"5491123226505", alias:"camirostore.mp", cvu:"", holder:"Graciela Inés Ramunno", shipPickup:0, shipMoto:4500, shipSucursal:6500, shipDomicilio:8500, disc6:10, disc12:15, disc18:20 },
+      settings: {
+        pin:"2026", whatsapp:"5491123226505", alias:"camirostore.mp", cvu:"", holder:"Graciela Inés Ramunno",
+        shipPickup:0, shipMoto:4500, shipSucursal:6500, shipDomicilio:8500,
+        disc6:1000, disc12:2000, disc18:3000,
+        showCovers: true,
+        covers: [{ category:"Camisetas", image:"" }, { category:"Conjuntos", image:"" }, { category:"Shorts", image:"" }]
+      },
       orders: [], formImages: [], formSizes: {}, formDorsales: [], selectedAdminIds: new Set(), importedItems: []
     };
 
     const getDbPath = (node) => `${FIREBASE_URL}${dbBasePrefix}/${node}.json`;
     const formatARS = (num) => "$" + Math.round(Number(num) || 0).toLocaleString("es-AR");
+
+    function normSearch(str) {
+      return String(str || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    }
+
+    function matchesSearchTokens(product, query) {
+      const tokens = normSearch(query).split(/\s+/).filter(Boolean);
+      if (!tokens.length) return true;
+      const dorsalesTxt = Array.isArray(product.dorsales) ? product.dorsales.map((d) => d.name).join(" ") : "";
+      const haystack = normSearch(`${product.name} ${(product.categories || []).join(" ")} ${product.description || ""} ${dorsalesTxt}`);
+      return tokens.every((tok) => haystack.includes(tok));
+    }
 
     function showToast(msg) {
       const el = document.getElementById("toast");
@@ -434,7 +518,7 @@
       return {
         id: String(id), name: String(raw.name || raw.title || raw.nombre || "Producto").trim(), categories: cats,
         price: Number(raw.price ?? raw.precio) || 0, oldPrice: Number(raw.oldPrice ?? raw.precioAnterior) || 0,
-        badge: String(raw.badge || raw.etiqueta || ""), images, sizes, dorsales,
+        badge: String(raw.badge || raw.etiqueta || ""), featured: Boolean(raw.featured), images, sizes, dorsales,
         description: String(raw.description || raw.descripcion || ""), createdAt: Number(raw.createdAt) || 0
       };
     }
@@ -470,7 +554,17 @@
       renderCatalog();
 
       fetch(`${FIREBASE_URL}/settings.json`).then((r) => r.json()).then((res) => {
-        if (res && typeof res === "object") { state.settings = { ...state.settings, ...res }; applySettingsToUI(); }
+        if (res && typeof res === "object") {
+          const m = { ...res };
+          let fix = false;
+          if (m.disc6 !== undefined && Number(m.disc6) > 0 && Number(m.disc6) <= 100) { m.disc6 = 1000; fix = true; }
+          if (m.disc12 !== undefined && Number(m.disc12) > 0 && Number(m.disc12) <= 100) { m.disc12 = 2000; fix = true; }
+          if (m.disc18 !== undefined && Number(m.disc18) > 0 && Number(m.disc18) <= 100) { m.disc18 = 3000; fix = true; }
+          state.settings = { ...state.settings, ...m };
+          if (fix) fetch(`${FIREBASE_URL}/settings.json`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.settings) }).catch(() => {});
+          applySettingsToUI();
+          renderCatalog();
+        }
       }).catch(() => {});
 
       fetch(`${FIREBASE_URL}/categories.json`).then((r) => r.json()).then((res) => {
@@ -504,8 +598,8 @@
       const wa = (state.settings.whatsapp || "5491123226505").replace(/\D/g, "");
       document.getElementById("footer-wa-link").href = `https://wa.me/${wa}`;
       document.getElementById("float-wa-link").href = `https://wa.me/${wa}?text=${encodeURIComponent("Hola CAMIROSTORE! Tengo una consulta.")}`;
-      document.getElementById("wholesale-hint").textContent = `Mayorista: ${state.settings.disc6}% (+6 u.) · ${state.settings.disc12}% (+12 u.) · ${state.settings.disc18}% (+18 u.)`;
-      document.getElementById("info-wholesale-text").textContent = `Combiná modelos, talles y categorías en el carrito: ${state.settings.disc6}% OFF desde 6 unidades, ${state.settings.disc12}% OFF desde 12 unidades y ${state.settings.disc18}% OFF desde 18 unidades.`;
+      document.getElementById("wholesale-hint").textContent = `Mayorista: ${formatARS(state.settings.disc6)} OFF c/u (+6 u.) · ${formatARS(state.settings.disc12)} OFF c/u (+12 u.) · ${formatARS(state.settings.disc18)} OFF c/u (+18 u.)`;
+      document.getElementById("info-wholesale-text").textContent = `Combiná modelos, talles y categorías en el carrito: ${formatARS(state.settings.disc6)} de descuento por prenda desde 6 unidades, ${formatARS(state.settings.disc12)} por prenda desde 12 unidades y ${formatARS(state.settings.disc18)} por prenda desde 18 unidades.`;
     }
 
     function renderCategoryBar() {
@@ -513,32 +607,77 @@
         `<button class="cat-pill ${state.selectedCategory === cat ? "active" : ""}" onclick="selectCategory('${cat.replace(/'/g, "\\'")}')">${cat}</button>`
       ).join("");
     }
-    function selectCategory(cat) { state.selectedCategory = cat; renderCategoryBar(); renderCatalog(); }
+
+    function selectCategory(cat, scrollToGrid = false) {
+      state.selectedCategory = cat;
+      renderCategoryBar();
+      renderCatalog();
+      if (scrollToGrid) document.getElementById("catalog-top-anchor")?.scrollIntoView({ behavior: "smooth" });
+    }
 
     function getOrderedSizes(sizesObj) {
       const order = [...ADULT_SIZES, ...KIDS_SIZES];
       return Object.entries(sizesObj || {}).filter(([, st]) => st === "stock" || st === "out").sort((a, b) => (order.indexOf(a[0]) === -1 ? 99 : order.indexOf(a[0])) - (order.indexOf(b[0]) === -1 ? 99 : order.indexOf(b[0])));
     }
 
+    function buildProductCardHtml(p) {
+      const hasExtra = Array.isArray(p.dorsales) && p.dorsales.some((d) => Number(d.price) > 0);
+      const sizesHtml = getOrderedSizes(p.sizes).map(([sz, st]) => `<span class="mini-size ${st === "out" ? "out" : ""}">${sz}</span>`).join("");
+      const imgHtml = p.images?.length ? `<img src="${p.images[0]}" alt="" loading="lazy" />` : `<div class="card-placeholder">CAMIROSTORE.</div>`;
+      const badgeTxt = p.badge || (p.featured ? "⭐ DESTACADO" : "");
+      return `<article class="product-card"><div class="card-img-wrap" onclick="openProductDetail('${p.id}')">${badgeTxt ? `<span class="card-badge">${badgeTxt}</span>` : ""}${imgHtml}</div><div class="card-body"><div class="card-cats">${p.categories.join(" · ")}</div><h3 class="card-title" onclick="openProductDetail('${p.id}')">${p.name}</h3><div class="card-price-row"><span class="card-price">${hasExtra ? "Desde " : ""}${formatARS(p.price)}</span>${p.oldPrice > p.price ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}</div>${sizesHtml ? `<div class="card-sizes">${sizesHtml}</div>` : ""}<button class="card-cta" onclick="openProductDetail('${p.id}')">Elegir talle</button></div></article>`;
+    }
+
     function renderCatalog() {
       const grid = document.getElementById("product-grid");
-      const query = (document.getElementById("search-input").value || "").trim().toLowerCase();
+      const coversEl = document.getElementById("home-covers-section");
+      const featuredEl = document.getElementById("home-featured-section");
+      const query = (document.getElementById("search-input").value || "").trim();
+      const isHomeDefault = state.selectedCategory === "Todos" && !query;
+
+      // 3 Category Covers on Home
+      if (isHomeDefault && state.settings.showCovers !== false) {
+        const slots = Array.isArray(state.settings.covers) && state.settings.covers.length === 3
+          ? state.settings.covers
+          : [{ category:"Camisetas", image:"" }, { category:"Conjuntos", image:"" }, { category:"Shorts", image:"" }];
+        coversEl.innerHTML = `<div class="covers-grid">${slots.map((slot, i) => {
+          const cat = slot.category || state.categories[i] || "Camisetas";
+          const catProds = state.products.filter((p) => Array.isArray(p.categories) && p.categories.includes(cat));
+          const autoImg = slot.image || catProds.find((p) => p.images?.length)?.images[0] || "";
+          return `<div class="cover-card" onclick="selectCategory('${cat.replace(/'/g, "\\'")}', true)">
+            ${autoImg ? `<img src="${autoImg}" alt="${cat}" loading="lazy" />` : ""}
+            <div class="cover-overlay">
+              <div><div class="cover-title">${cat}</div><div class="cover-sub">${catProds.length} ${catProds.length === 1 ? "prenda" : "prendas"}</div></div>
+              <span class="cover-cta">Ver todo →</span>
+            </div>
+          </div>`;
+        }).join("")}</div>`;
+      } else {
+        coversEl.innerHTML = "";
+      }
+
+      // Featured Section on Home
+      const featuredProds = isHomeDefault ? state.products.filter((p) => p.featured) : [];
+      if (featuredProds.length) {
+        featuredEl.innerHTML = `<div style="margin-bottom:30px;">
+          <div class="section-heading">⭐ DESTACADOS</div>
+          <div class="product-grid">${featuredProds.map(buildProductCardHtml).join("")}</div>
+        </div><div class="section-heading">TODOS LOS PRODUCTOS</div>`;
+      } else {
+        featuredEl.innerHTML = "";
+      }
+
       const filtered = state.products.filter((p) => {
         const matchCat = state.selectedCategory === "Todos" || (Array.isArray(p.categories) && p.categories.includes(state.selectedCategory));
-        const matchSearch = !query || p.name.toLowerCase().includes(query) || (p.description && p.description.toLowerCase().includes(query)) || p.categories.some((c) => c.toLowerCase().includes(query));
-        return matchCat && matchSearch;
+        return matchCat && matchesSearchTokens(p, query);
       });
+
       document.getElementById("catalog-status").textContent = `${filtered.length} ${filtered.length === 1 ? "producto" : "productos"} ${state.selectedCategory !== "Todos" ? `en ${state.selectedCategory}` : "disponibles"}`;
       if (!filtered.length) {
-        grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:45px 16px; color:var(--muted);">No se encontraron prendas disponibles en esta sección.</div>`;
+        grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:45px 16px; color:var(--muted);">No se encontraron prendas disponibles con esa búsqueda.</div>`;
         return;
       }
-      grid.innerHTML = filtered.map((p) => {
-        const hasExtra = Array.isArray(p.dorsales) && p.dorsales.some((d) => Number(d.price) > 0);
-        const sizesHtml = getOrderedSizes(p.sizes).map(([sz, st]) => `<span class="mini-size ${st === "out" ? "out" : ""}">${sz}</span>`).join("");
-        const imgHtml = p.images?.length ? `<img src="${p.images[0]}" alt="" loading="lazy" />` : `<div class="card-placeholder">CAMIROSTORE.</div>`;
-        return `<article class="product-card"><div class="card-img-wrap" onclick="openProductDetail('${p.id}')">${p.badge ? `<span class="card-badge">${p.badge}</span>` : ""}${imgHtml}</div><div class="card-body"><div class="card-cats">${p.categories.join(" · ")}</div><h3 class="card-title" onclick="openProductDetail('${p.id}')">${p.name}</h3><div class="card-price-row"><span class="card-price">${hasExtra ? "Desde " : ""}${formatARS(p.price)}</span>${p.oldPrice > p.price ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}</div>${sizesHtml ? `<div class="card-sizes">${sizesHtml}</div>` : ""}<button class="card-cta" onclick="openProductDetail('${p.id}')">Elegir talle</button></div></article>`;
-      }).join("");
+      grid.innerHTML = filtered.map(buildProductCardHtml).join("");
     }
 
     let currentDetailState = { product: null, size: "", dorsalIndex: 0 };
@@ -558,15 +697,19 @@
       const dorsales = Array.isArray(p.dorsales) ? p.dorsales : [];
       const chosen = dorsales[currentDetailState.dorsalIndex] || null;
       const activePrice = p.price + (chosen ? Number(chosen.price) || 0 : 0);
-      const p6 = Math.round(activePrice * (1 - state.settings.disc6 / 100));
-      const p12 = Math.round(activePrice * (1 - state.settings.disc12 / 100));
-      const p18 = Math.round(activePrice * (1 - state.settings.disc18 / 100));
+      const d6 = Number(state.settings.disc6) || 1000;
+      const d12 = Number(state.settings.disc12) || 2000;
+      const d18 = Number(state.settings.disc18) || 3000;
+      const p6 = Math.max(0, activePrice - d6);
+      const p12 = Math.max(0, activePrice - d12);
+      const p18 = Math.max(0, activePrice - d18);
+
       const mainImg = p.images?.length ? `<img id="detail-main-img" src="${p.images[0]}" class="detail-main-img" alt="" />` : `<div class="detail-main-img" style="display:flex;align-items:center;justify-content:center;background:#111;color:#fff;font-weight:900;">CAMIROSTORE.</div>`;
       const thumbsHtml = p.images?.length > 1 ? `<div class="detail-thumbs">${p.images.map((src, idx) => `<img src="${src}" class="detail-thumb ${idx === 0 ? "active" : ""}" onclick="switchDetailImg(this, '${src}')" />`).join("")}</div>` : "";
       const sizeEntries = getOrderedSizes(p.sizes);
       const sizesHtml = sizeEntries.length ? `<div class="option-group"><span class="option-label">Seleccioná tu talle:</span><div class="option-pills">${sizeEntries.map(([sz, st]) => `<button class="opt-pill ${currentDetailState.size === sz ? "active" : ""}" ${st === "out" ? "disabled" : ""} onclick="selectDetailSize('${sz}')">${sz} ${st === "out" ? "(Agotado)" : ""}</button>`).join("")}</div></div>` : "";
       const dorsalesHtml = dorsales.length ? `<div class="option-group"><span class="option-label">Opción de dorsal / nombre:</span><div class="option-pills">${dorsales.map((d, idx) => `<button class="opt-pill ${currentDetailState.dorsalIndex === idx ? "active" : ""}" onclick="selectDetailDorsal(${idx})">${d.name} ${Number(d.price) > 0 ? `(+${formatARS(d.price)})` : ""}</button>`).join("")}</div></div>` : "";
-      document.getElementById("product-detail-content").innerHTML = `<div class="detail-grid"><div>${mainImg}${thumbsHtml}</div><div><div class="card-cats" style="margin-bottom:5px;">${p.categories.join(" · ")}</div><h2 style="font-size:20px; font-weight:900; margin-bottom:8px;">${p.name}</h2><div class="card-price-row"><span style="font-size:25px; font-weight:900;">${formatARS(activePrice)}</span>${p.oldPrice > activePrice ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}</div><div class="wholesale-box"><strong>Precios mayoristas llevando surtido:</strong><br/>+6 prendas: <strong>${formatARS(p6)}</strong> c/u · +12 prendas: <strong>${formatARS(p12)}</strong> c/u · +18 prendas: <strong>${formatARS(p18)}</strong> c/u</div>${sizesHtml}${dorsalesHtml}<button class="btn-primary" style="width:100%; padding:14px; margin-top:16px; font-size:14px;" onclick="addCurrentToCart()">Agregar al carrito — ${formatARS(activePrice)}</button>${p.description ? `<div class="detail-desc">${p.description}</div>` : ""}</div></div>`;
+      document.getElementById("product-detail-content").innerHTML = `<div class="detail-grid"><div>${mainImg}${thumbsHtml}</div><div><div class="card-cats" style="margin-bottom:5px;">${p.categories.join(" · ")}</div><h2 style="font-size:20px; font-weight:900; margin-bottom:8px;">${p.name}</h2><div class="card-price-row"><span style="font-size:25px; font-weight:900;">${formatARS(activePrice)}</span>${p.oldPrice > activePrice ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}</div><div class="wholesale-box"><strong>Precios mayoristas llevando surtido:</strong><br/>+6 prendas: <strong>${formatARS(p6)}</strong> c/u (-${formatARS(d6)}) · +12 prendas: <strong>${formatARS(p12)}</strong> c/u (-${formatARS(d12)}) · +18 prendas: <strong>${formatARS(p18)}</strong> c/u (-${formatARS(d18)})</div>${sizesHtml}${dorsalesHtml}<button class="btn-primary" style="width:100%; padding:14px; margin-top:16px; font-size:14px;" onclick="addCurrentToCart()">Agregar al carrito — ${formatARS(activePrice)}</button>${p.description ? `<div class="detail-desc">${p.description}</div>` : ""}</div></div>`;
     }
 
     function switchDetailImg(el, src) { const m = document.getElementById("detail-main-img"); if (m) m.src = src; document.querySelectorAll(".detail-thumb").forEach((t) => t.classList.remove("active")); el.classList.add("active"); }
@@ -596,12 +739,12 @@
     function getCartTotals() {
       const totalUnits = state.cart.reduce((s, i) => s + (Number(i.qty) || 1), 0);
       const subtotal = state.cart.reduce((s, i) => s + i.unitPrice * (Number(i.qty) || 1), 0);
-      let discountPct = totalUnits >= 18 ? Number(state.settings.disc18) : totalUnits >= 12 ? Number(state.settings.disc12) : totalUnits >= 6 ? Number(state.settings.disc6) : 0;
-      const discountAmount = Math.round(subtotal * (discountPct / 100));
+      const discountPerUnit = totalUnits >= 18 ? (Number(state.settings.disc18) || 3000) : totalUnits >= 12 ? (Number(state.settings.disc12) || 2000) : totalUnits >= 6 ? (Number(state.settings.disc6) || 1000) : 0;
+      const discountAmount = totalUnits * discountPerUnit;
       const shipMethod = document.getElementById("checkout-shipping")?.value || "pickup";
       const shipMap = { pickup: state.settings.shipPickup, moto: state.settings.shipMoto, sucursal: state.settings.shipSucursal, domicilio: state.settings.shipDomicilio };
       const shippingCost = Number(shipMap[shipMethod]) || 0;
-      return { totalUnits, subtotal, discountPct, discountAmount, shipMethod, shippingCost, total: subtotal - discountAmount + shippingCost };
+      return { totalUnits, subtotal, discountPerUnit, discountAmount, shipMethod, shippingCost, total: Math.max(0, subtotal - discountAmount) + shippingCost };
     }
 
     function renderCart() {
@@ -620,7 +763,7 @@
       const box = document.getElementById("cart-summary-box");
       if (!box) return;
       const t = getCartTotals();
-      box.innerHTML = `<div style="border-top:1px solid var(--border); padding-top:10px; font-size:14px; display:flex; flex-direction:column; gap:5px;"><div style="display:flex; justify-content:space-between;"><span>Subtotal (${t.totalUnits} u.):</span><strong>${formatARS(t.subtotal)}</strong></div>${t.discountPct > 0 ? `<div style="display:flex; justify-content:space-between; color:var(--green);"><span>Descuento mayorista (${t.discountPct}% OFF):</span><strong>-${formatARS(t.discountAmount)}</strong></div>` : ""}<div style="display:flex; justify-content:space-between;"><span>Envío:</span><strong>${formatARS(t.shippingCost)}</strong></div><div style="display:flex; justify-content:space-between; font-size:17px; font-weight:900; border-top:1px solid var(--border); padding-top:7px;"><span>TOTAL A TRANSFERIR:</span><span>${formatARS(t.total)}</span></div></div>`;
+      box.innerHTML = `<div style="border-top:1px solid var(--border); padding-top:10px; font-size:14px; display:flex; flex-direction:column; gap:5px;"><div style="display:flex; justify-content:space-between;"><span>Subtotal (${t.totalUnits} u.):</span><strong>${formatARS(t.subtotal)}</strong></div>${t.discountPerUnit > 0 ? `<div style="display:flex; justify-content:space-between; color:var(--green);"><span>Descuento mayorista (${formatARS(t.discountPerUnit)} OFF c/u):</span><strong>-${formatARS(t.discountAmount)}</strong></div>` : ""}<div style="display:flex; justify-content:space-between;"><span>Envío:</span><strong>${formatARS(t.shippingCost)}</strong></div><div style="display:flex; justify-content:space-between; font-size:17px; font-weight:900; border-top:1px solid var(--border); padding-top:7px;"><span>TOTAL A TRANSFERIR:</span><span>${formatARS(t.total)}</span></div></div>`;
     }
 
     async function submitOrderWhatsApp() {
@@ -630,13 +773,14 @@
       if (!name) { showToast("Ingresá tu nombre"); return; }
       const t = getCartTotals();
       const shipLabels = { pickup: "Retiro en Villa Lugano, CABA", moto: "Moto en CABA", sucursal: "Correo Argentino a Sucursal", domicilio: "Correo Argentino a Domicilio" };
-      try { await fetch(getDbPath("orders"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customerName: name, customerPhone: phone, address, shippingMethod: shipLabels[t.shipMethod], shippingCost: t.shippingCost, subtotal: t.subtotal, discountPct: t.discountPct, discountAmount: t.discountAmount, total: t.total, items: state.cart, status: "Pendiente", tracking: "", createdAt: Date.now() }) }); } catch (e) {}
-      const lines = [`Pedido nombre: ${name}`, phone ? `Tel: ${phone}` : "", `Entrega: ${shipLabels[t.shipMethod]}${address ? ` (${address})` : ""}`, "", ...state.cart.map((i) => `• ${i.qty}x ${i.name} | Talle: ${i.size}${i.dorsal ? ` | ${i.dorsal}` : ""} — ${formatARS(i.unitPrice * i.qty)}`), "", t.discountPct > 0 ? `Descuento mayorista (${t.discountPct}%): -${formatARS(t.discountAmount)}` : "", `Envío: ${formatARS(t.shippingCost)}`, `Total a transferir: ${formatARS(t.total)}`].filter(Boolean);
+      try { await fetch(getDbPath("orders"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customerName: name, customerPhone: phone, address, shippingMethod: shipLabels[t.shipMethod], shippingCost: t.shippingCost, subtotal: t.subtotal, discountPerUnit: t.discountPerUnit, discountAmount: t.discountAmount, total: t.total, items: state.cart, status: "Pendiente", tracking: "", createdAt: Date.now() }) }); } catch (e) {}
+      const lines = [`Pedido nombre: ${name}`, phone ? `Tel: ${phone}` : "", `Entrega: ${shipLabels[t.shipMethod]}${address ? ` (${address})` : ""}`, "", ...state.cart.map((i) => `• ${i.qty}x ${i.name} | Talle: ${i.size}${i.dorsal ? ` | ${i.dorsal}` : ""} — ${formatARS(i.unitPrice * i.qty)}`), "", t.discountPerUnit > 0 ? `Descuento mayorista (${formatARS(t.discountPerUnit)} OFF c/u): -${formatARS(t.discountAmount)}` : "", `Envío: ${formatARS(t.shippingCost)}`, `Total a transferir: ${formatARS(t.total)}`].filter(Boolean);
       const wa = (state.settings.whatsapp || "5491123226505").replace(/\D/g, "");
       state.cart = []; saveCart(); closeModal("cart-modal");
       window.open(`https://wa.me/${wa}?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
     }
 
+    /* ADMIN CORE */
     function closeModal(id) { document.getElementById(id).classList.remove("open"); }
     function closeModalOnBg(e, id) { if (e.target.id === id) closeModal(id); }
     function openAdminGate() { document.getElementById("pin-input").value = ""; document.getElementById("pin-modal").classList.add("open"); setTimeout(() => document.getElementById("pin-input").focus(), 80); }
@@ -691,7 +835,8 @@
       document.getElementById("edit-prod-id").value = ""; document.getElementById("prod-form-title").textContent = "+ AGREGAR NUEVO PRODUCTO";
       document.getElementById("cancel-edit-btn").style.display = "none"; document.getElementById("prod-name").value = "";
       document.getElementById("prod-price").value = ""; document.getElementById("prod-old-price").value = "";
-      document.getElementById("prod-badge").value = ""; document.getElementById("prod-desc").value = "";
+      document.getElementById("prod-badge").value = ""; document.getElementById("prod-featured").checked = false;
+      document.getElementById("prod-desc").value = "";
       selectedFormCategories = new Set(["Camisetas"]); state.formImages = []; state.formSizes = {}; state.formDorsales = [];
       renderAdminFormControls();
     }
@@ -702,9 +847,10 @@
       const price = Number(document.getElementById("prod-price").value) || 0;
       const oldPrice = Number(document.getElementById("prod-old-price").value) || 0;
       const badge = document.getElementById("prod-badge").value || "";
+      const featured = document.getElementById("prod-featured").checked;
       const description = (document.getElementById("prod-desc").value || "").trim();
       if (!name || price <= 0) { showToast("Completá el nombre y el precio base"); return; }
-      const payload = { name, categories: Array.from(selectedFormCategories), price, oldPrice, badge, images: [...state.formImages], sizes: { ...state.formSizes }, dorsales: [...state.formDorsales], description, createdAt: editId ? (state.products.find((p) => p.id === editId)?.createdAt || Date.now()) : Date.now() };
+      const payload = { name, categories: Array.from(selectedFormCategories), price, oldPrice, badge, featured, images: [...state.formImages], sizes: { ...state.formSizes }, dorsales: [...state.formDorsales], description, createdAt: editId ? (state.products.find((p) => p.id === editId)?.createdAt || Date.now()) : Date.now() };
       try {
         showToast("Guardando...");
         if (editId) {
@@ -718,6 +864,21 @@
       } catch (e) { showToast("Error al guardar"); }
     }
 
+    async function toggleProductFeatured(id) {
+      const p = state.products.find((x) => x.id === id);
+      if (!p) return;
+      const nextVal = !p.featured;
+      try {
+        const res = await fetch(`${FIREBASE_URL}${dbBasePrefix}/products/${encodeURIComponent(id)}.json`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ featured: nextVal }) });
+        if (!res.ok) throw new Error();
+        p.featured = nextVal;
+        saveProductsCacheSafe(state.products);
+        renderAdminProductList();
+        renderCatalog();
+        showToast(nextVal ? "⭐ Marcado como destacado" : "Quitado de destacados");
+      } catch (e) { showToast("Error al actualizar destacado"); }
+    }
+
     function editAdminProduct(id, dup = false) {
       const p = state.products.find((x) => x.id === id); if (!p) return;
       document.getElementById("edit-prod-id").value = dup ? "" : p.id;
@@ -725,7 +886,8 @@
       document.getElementById("cancel-edit-btn").style.display = "inline-block";
       document.getElementById("prod-name").value = dup ? `${p.name} (Copia)` : p.name;
       document.getElementById("prod-price").value = p.price; document.getElementById("prod-old-price").value = p.oldPrice || "";
-      document.getElementById("prod-badge").value = p.badge || ""; document.getElementById("prod-desc").value = p.description || "";
+      document.getElementById("prod-badge").value = p.badge || ""; document.getElementById("prod-featured").checked = Boolean(p.featured);
+      document.getElementById("prod-desc").value = p.description || "";
       selectedFormCategories = new Set(p.categories?.length ? p.categories : ["Camisetas"]);
       state.formImages = [...(p.images || [])]; state.formSizes = { ...(p.sizes || {}) }; state.formDorsales = (p.dorsales || []).map((d) => ({ ...d }));
       renderAdminFormControls(); switchAdminTab("tab-products", document.querySelector('[data-tab="tab-products"]'));
@@ -741,46 +903,200 @@
       } catch (e) { showToast("Error al eliminar"); }
     }
 
+    /* ADMIN LIST, PHOTO FILTER & BULK EDIT */
     function getFilteredAdminProducts() {
-      const q = (document.getElementById("admin-search")?.value || "").trim().toLowerCase();
+      const q = (document.getElementById("admin-search")?.value || "").trim();
       const cat = document.getElementById("admin-cat-filter")?.value || "Todos";
-      return state.products.filter((p) => (cat === "Todos" || p.categories.includes(cat)) && (!q || p.name.toLowerCase().includes(q)));
+      const photoFilter = document.getElementById("admin-photo-filter")?.value || "all";
+      return state.products.filter((p) => {
+        const matchCat = cat === "Todos" || p.categories.includes(cat);
+        const hasPhoto = Array.isArray(p.images) && p.images.some((img) => typeof img === "string" && img.trim() !== "");
+        const matchPhoto = photoFilter === "all" || (photoFilter === "with-photo" && hasPhoto) || (photoFilter === "no-photo" && !hasPhoto);
+        return matchCat && matchPhoto && matchesSearchTokens(p, q);
+      });
     }
+
     function renderAdminProductList() {
       const listEl = document.getElementById("admin-product-list");
       const items = getFilteredAdminProducts();
-      document.getElementById("admin-total-count").textContent = state.products.length; updateBulkButton();
+      const noPhotoCount = state.products.filter((p) => !Array.isArray(p.images) || !p.images.some((img) => typeof img === "string" && img.trim() !== "")).length;
+      document.getElementById("admin-total-count").textContent = `${items.length} de ${state.products.length}`;
+      document.getElementById("admin-missing-photo-hint").textContent = noPhotoCount > 0 ? `Faltan fotos en ${noPhotoCount} ${noPhotoCount === 1 ? "producto" : "productos"}` : "Todos los productos tienen foto";
+      updateBulkButton();
+
       if (!items.length) { listEl.innerHTML = `<p style="color:var(--muted); font-size:13px;">No hay productos en este filtro.</p>`; return; }
-      listEl.innerHTML = items.map((p) => `<div class="admin-prod-row"><input type="checkbox" ${state.selectedAdminIds.has(p.id) ? "checked" : ""} onchange="toggleAdminSelect('${p.id}', this.checked)" style="width:17px; height:17px;" />${p.images?.[0] ? `<img src="${p.images[0]}" alt="" />` : `<div style="width:50px;height:50px;border-radius:8px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;flex-shrink:0;">CS</div>`}<div style="flex:1; min-width:0;"><div style="font-weight:800; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.name}</div><div style="font-size:12px; color:var(--muted);">${formatARS(p.price)} · ${p.categories.join(", ")}</div></div><div style="display:flex; gap:5px; flex-wrap:wrap;"><button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="editAdminProduct('${p.id}', false)">Editar</button><button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="editAdminProduct('${p.id}', true)">Duplicar</button><button type="button" class="btn-danger" onclick="deleteAdminProduct('${p.id}')">Eliminar</button></div></div>`).join("");
+      listEl.innerHTML = items.map((p) => {
+        const safeId = p.id.replace(/'/g, "\\'");
+        const hasPhoto = Array.isArray(p.images) && p.images.length > 0;
+        return `<div class="admin-prod-row">
+          <input type="checkbox" ${state.selectedAdminIds.has(p.id) ? "checked" : ""} onchange="toggleAdminSelect('${safeId}', this.checked)" style="width:17px; height:17px; cursor:pointer;" />
+          ${hasPhoto ? `<img src="${p.images[0]}" alt="" />` : `<div style="width:50px;height:50px;border-radius:8px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;flex-shrink:0;text-align:center;">SIN FOTO</div>`}
+          <div style="flex:1; min-width:0;">
+            <div style="font-weight:800; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.name}</div>
+            <div style="font-size:12px; color:var(--muted);">${formatARS(p.price)} · ${p.categories.join(", ")}</div>
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+            <button type="button" class="star-btn ${p.featured ? "active" : ""}" title="Destacar en portada" onclick="toggleProductFeatured('${safeId}')">${p.featured ? "⭐" : "☆"}</button>
+            <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="editAdminProduct('${safeId}', false)">Editar</button>
+            <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="editAdminProduct('${safeId}', true)">Duplicar</button>
+            <button type="button" class="btn-danger" onclick="deleteAdminProduct('${safeId}')">Eliminar</button>
+          </div>
+        </div>`;
+      }).join("");
     }
+
     function toggleAdminSelect(id, c) { if (c) state.selectedAdminIds.add(id); else state.selectedAdminIds.delete(id); updateBulkButton(); }
     function toggleSelectVisibleAdmin() { const v = getFilteredAdminProducts(); const all = v.length && v.every((p) => state.selectedAdminIds.has(p.id)); v.forEach((p) => all ? state.selectedAdminIds.delete(p.id) : state.selectedAdminIds.add(p.id)); renderAdminProductList(); }
-    function updateBulkButton() { const b = document.getElementById("bulk-edit-btn"); const n = state.selectedAdminIds.size; b.style.display = n > 0 ? "inline-block" : "none"; b.textContent = `Editar masivamente (${n})`; }
-    function openBulkModal() { if (!state.selectedAdminIds.size) return; document.getElementById("bulk-count-title").textContent = state.selectedAdminIds.size; document.getElementById("bulk-cat-target").innerHTML = state.categories.map((c) => `<option value="${c}">${c}</option>`).join(""); document.getElementById("bulk-modal").classList.add("open"); }
-
-    async function applyBulkEdit() {
-      const catMode = document.getElementById("bulk-cat-mode").value, catTarget = document.getElementById("bulk-cat-target").value;
-      const priceMode = document.getElementById("bulk-price-mode").value, priceVal = Number(document.getElementById("bulk-price-val").value);
-      const badgeVal = document.getElementById("bulk-badge").value, sizeName = document.getElementById("bulk-size-name").value, sizeState = document.getElementById("bulk-size-state").value;
-      const dorsalMode = document.getElementById("bulk-dorsal-mode").value, dorsalName = (document.getElementById("bulk-dorsal-name").value || "").trim(), dorsalPrice = Number(document.getElementById("bulk-dorsal-price").value) || 0;
-      const findText = document.getElementById("bulk-find-text").value || "", replaceText = document.getElementById("bulk-replace-text").value || "";
-      const updates = {};
-      state.products.forEach((p) => {
-        if (!state.selectedAdminIds.has(p.id)) return;
-        if (catMode && catTarget) { const s = new Set(p.categories || []); if (catMode === "add") s.add(catTarget); else if (catMode === "remove") s.delete(catTarget); else if (catMode === "replace") { s.clear(); s.add(catTarget); } p.categories = s.size ? Array.from(s) : ["Camisetas"]; }
-        if (priceMode && !Number.isNaN(priceVal)) { if (priceMode === "set") p.price = Math.max(0, Math.round(priceVal)); else if (priceMode === "add") p.price = Math.max(0, Math.round(p.price + priceVal)); else if (priceMode === "pct") p.price = Math.max(0, Math.round(p.price * (1 + priceVal / 100))); }
-        if (badgeVal) p.badge = badgeVal === "NONE" ? "" : badgeVal;
-        if (sizeName) { if (!p.sizes) p.sizes = {}; if (sizeState === "none") delete p.sizes[sizeName]; else p.sizes[sizeName] = sizeState; }
-        if (dorsalMode) { if (!Array.isArray(p.dorsales)) p.dorsales = []; if (dorsalMode === "clear") p.dorsales = []; else if (dorsalMode === "add" && dorsalName) { const idx = p.dorsales.findIndex((d) => d.name.toLowerCase() === dorsalName.toLowerCase()); if (idx !== -1) p.dorsales[idx].price = dorsalPrice; else p.dorsales.push({ name: dorsalName, price: dorsalPrice }); } else if (dorsalMode === "remove" && dorsalName) p.dorsales = p.dorsales.filter((d) => d.name.toLowerCase() !== dorsalName.toLowerCase()); }
-        if (findText) { p.name = p.name.split(findText).join(replaceText); p.description = (p.description || "").split(findText).join(replaceText); }
-        const { id, ...clean } = p; updates[id] = clean;
-      });
-      try {
-        await fetch(getDbPath("products"), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updates) });
-        saveProductsCacheSafe(state.products); closeModal("bulk-modal"); renderAdminProductList(); renderCatalog(); showToast("Edición masiva completada");
-      } catch (e) { showToast("Error al actualizar"); }
+    function clearAdminSelection() { state.selectedAdminIds.clear(); renderAdminProductList(); }
+    function updateBulkButton() {
+      const b = document.getElementById("bulk-edit-btn");
+      const clr = document.getElementById("clear-select-btn");
+      const n = state.selectedAdminIds.size;
+      b.style.display = n > 0 ? "inline-block" : "none";
+      clr.style.display = n > 0 ? "inline-block" : "none";
+      b.textContent = `Editar masivamente (${n})`;
     }
 
+    function openBulkModal() {
+      if (!state.selectedAdminIds.size) { showToast("Seleccioná al menos un producto primero"); return; }
+      document.getElementById("bulk-count-title").textContent = state.selectedAdminIds.size;
+      document.getElementById("bulk-cat-target").innerHTML = state.categories.map((c) => `<option value="${c}">${c}</option>`).join("");
+      document.getElementById("bulk-cat-mode").value = "";
+      document.getElementById("bulk-price-mode").value = "";
+      document.getElementById("bulk-price-val").value = "";
+      document.getElementById("bulk-badge").value = "";
+      document.getElementById("bulk-featured").value = "";
+      document.getElementById("bulk-size-name").value = "";
+      document.getElementById("bulk-dorsal-mode").value = "";
+      document.getElementById("bulk-dorsal-name").value = "";
+      document.getElementById("bulk-dorsal-price").value = "";
+      document.getElementById("bulk-find-text").value = "";
+      document.getElementById("bulk-replace-text").value = "";
+      document.getElementById("bulk-modal").classList.add("open");
+    }
+
+    async function applyBulkEdit() {
+      const catMode = document.getElementById("bulk-cat-mode").value;
+      const catTarget = document.getElementById("bulk-cat-target").value;
+      const priceMode = document.getElementById("bulk-price-mode").value;
+      const rawPriceVal = document.getElementById("bulk-price-val").value.trim();
+      const priceVal = rawPriceVal !== "" ? Number(rawPriceVal) : NaN;
+      const badgeVal = document.getElementById("bulk-badge").value;
+      const featuredVal = document.getElementById("bulk-featured").value;
+      const sizeName = document.getElementById("bulk-size-name").value;
+      const sizeState = document.getElementById("bulk-size-state").value;
+      const dorsalMode = document.getElementById("bulk-dorsal-mode").value;
+      const dorsalName = (document.getElementById("bulk-dorsal-name").value || "").trim();
+      const dorsalPrice = Number(document.getElementById("bulk-dorsal-price").value) || 0;
+      const findText = document.getElementById("bulk-find-text").value || "";
+      const replaceText = document.getElementById("bulk-replace-text").value || "";
+
+      const tasks = [];
+      state.products.forEach((p) => {
+        if (!state.selectedAdminIds.has(p.id)) return;
+        const patch = {};
+        if (catMode && catTarget) {
+          const s = new Set(p.categories || []);
+          if (catMode === "add") s.add(catTarget);
+          else if (catMode === "remove") s.delete(catTarget);
+          else if (catMode === "replace") { s.clear(); s.add(catTarget); }
+          p.categories = s.size ? Array.from(s) : ["Camisetas"];
+          patch.categories = p.categories;
+        }
+        if (priceMode && !Number.isNaN(priceVal)) {
+          if (priceMode === "set") p.price = Math.max(0, Math.round(priceVal));
+          else if (priceMode === "add") p.price = Math.max(0, Math.round(p.price + priceVal));
+          else if (priceMode === "pct") p.price = Math.max(0, Math.round(p.price * (1 + priceVal / 100)));
+          patch.price = p.price;
+        }
+        if (badgeVal) {
+          p.badge = badgeVal === "NONE" ? "" : badgeVal;
+          patch.badge = p.badge;
+        }
+        if (featuredVal === "true" || featuredVal === "false") {
+          p.featured = featuredVal === "true";
+          patch.featured = p.featured;
+        }
+        if (sizeName) {
+          if (!p.sizes) p.sizes = {};
+          if (sizeState === "none") delete p.sizes[sizeName];
+          else p.sizes[sizeName] = sizeState;
+          patch.sizes = p.sizes;
+        }
+        if (dorsalMode) {
+          if (!Array.isArray(p.dorsales)) p.dorsales = [];
+          if (dorsalMode === "clear") p.dorsales = [];
+          else if (dorsalMode === "add" && dorsalName) {
+            const idx = p.dorsales.findIndex((d) => d.name.toLowerCase() === dorsalName.toLowerCase());
+            if (idx !== -1) p.dorsales[idx].price = dorsalPrice;
+            else p.dorsales.push({ name: dorsalName, price: dorsalPrice });
+          } else if (dorsalMode === "remove" && dorsalName) {
+            p.dorsales = p.dorsales.filter((d) => d.name.toLowerCase() !== dorsalName.toLowerCase());
+          }
+          patch.dorsales = p.dorsales;
+        }
+        if (findText) {
+          p.name = p.name.split(findText).join(replaceText);
+          p.description = (p.description || "").split(findText).join(replaceText);
+          patch.name = p.name;
+          patch.description = p.description;
+        }
+        if (Object.keys(patch).length > 0) tasks.push({ id: p.id, patch });
+      });
+
+      if (!tasks.length) {
+        showToast("Elegí al menos un cambio para aplicar");
+        return;
+      }
+
+      const btn = document.getElementById("bulk-apply-btn");
+      btn.disabled = true;
+      btn.textContent = "Guardando...";
+      try {
+        for (let i = 0; i < tasks.length; i += 10) {
+          const resList = await Promise.all(tasks.slice(i, i + 10).map((t) =>
+            fetch(`${FIREBASE_URL}${dbBasePrefix}/products/${encodeURIComponent(t.id)}.json`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(t.patch)
+            })
+          ));
+          if (resList.some((r) => !r.ok)) throw new Error("HTTP error");
+        }
+        saveProductsCacheSafe(state.products);
+        closeModal("bulk-modal");
+        renderAdminProductList();
+        renderCatalog();
+        showToast(`✓ ${tasks.length} productos actualizados`);
+      } catch (e) {
+        showToast("Error al guardar cambios masivos");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Aplicar cambios";
+      }
+    }
+
+    async function deleteSelectedBulk() {
+      const ids = Array.from(state.selectedAdminIds);
+      if (!ids.length || !confirm(`¿Eliminar ${ids.length} productos seleccionados de la tienda?`)) return;
+      try {
+        for (let i = 0; i < ids.length; i += 10) {
+          await Promise.all(ids.slice(i, i + 10).map((id) =>
+            fetch(`${FIREBASE_URL}${dbBasePrefix}/products/${encodeURIComponent(id)}.json`, { method: "DELETE" })
+          ));
+        }
+        const delSet = new Set(ids);
+        state.products = state.products.filter((p) => !delSet.has(p.id));
+        state.selectedAdminIds.clear();
+        saveProductsCacheSafe(state.products);
+        closeModal("bulk-modal");
+        renderAdminProductList();
+        renderCatalog();
+        showToast(`✓ ${ids.length} productos eliminados`);
+      } catch (e) { showToast("Error al eliminar"); }
+    }
+
+    /* TEXT IMPORTER (FORMATO CAMIROSTORE) */
     const ADULT_NUM_TO_LETTER = { "1":"S", "2":"M", "3":"L", "4":"XL", "5":"XXL", "6":"3XL", "7":"4XL", "8":"5XL", "9":"6XL" };
     function stripNoise(s) { return String(s || "").replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}\uFFFD\u25A0-\u25FF\u2022\u25CF\u25CB\u25AA\u25AB]/gu, "").replace(/^[📌📍✨📏💰✅🔥⚽🏆👕🩳🧥⚡👁•\-–—*]+\s*/gu, "").replace(/\s+/g, " ").trim(); }
     function cleanTitle(raw) { return stripNoise(raw).replace(/^\d+[\.\)\-–:]\s*/, "").replace(/^(NUEVA|NUEVO|NUEVAS|NUEVOS|INGRESO|REINGRESO|VOLVIERON A INGRESAR)\s+/i, "").replace(/[\.\s]+$/, "").trim().toUpperCase(); }
@@ -933,10 +1249,42 @@
     function toggleImpCat(i, cat) { const it = state.importedItems[i]; if (!it) return; const p = it.categories.indexOf(cat); if (p !== -1) { if (it.categories.length > 1) it.categories.splice(p, 1); } else it.categories.push(cat); renderImportedResults(); }
     function copyImpText(i) { const it = state.importedItems[i]; if (it) navigator.clipboard.writeText(`${it.name}\n\n${it.description}\n\n💰 PRECIO: ${formatARS(it.price)}`).then(() => showToast("Texto copiado")); }
     function loadImpForm(i) { const it = state.importedItems[i]; if (!it) return; resetProductForm(); document.getElementById("prod-name").value = it.name; document.getElementById("prod-price").value = it.price || ""; document.getElementById("prod-desc").value = it.description; selectedFormCategories = new Set(it.categories); state.formSizes = {}; it.activeSizes.forEach((sz) => (state.formSizes[sz] = "stock")); state.formDorsales = it.dorsales.map((d) => ({ ...d })); renderAdminFormControls(); switchAdminTab("tab-products", document.querySelector('[data-tab="tab-products"]')); document.getElementById("admin-modal").scrollTo({ top: 0, behavior: "smooth" }); showToast("Listo para agregar fotos"); }
-    async function publishImpDirect(i) { const it = state.importedItems[i]; if (!it || it.price <= 0) { showToast("Completá el precio"); return; } const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now(), ...payload }); saveProductsCacheSafe(state.products); state.importedItems.splice(i, 1); renderImportedResults(); renderAdminProductList(); renderCatalog(); showToast("Publicado"); }
-    async function publishAllImported() { const valid = state.importedItems.filter((i) => i.price > 0); if (!valid.length) return; for (const it of valid) { const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now() + Math.random(), ...payload }); } saveProductsCacheSafe(state.products); state.importedItems = state.importedItems.filter((i) => i.price <= 0); renderImportedResults(); renderAdminProductList(); renderCatalog(); showToast("Todos publicados"); }
+    async function publishImpDirect(i) { const it = state.importedItems[i]; if (!it || it.price <= 0) { showToast("Completá el precio"); return; } const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", featured: false, images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now(), ...payload }); saveProductsCacheSafe(state.products); state.importedItems.splice(i, 1); renderImportedResults(); renderAdminProductList(); renderCatalog(); showToast("Publicado"); }
+    async function publishAllImported() { const valid = state.importedItems.filter((i) => i.price > 0); if (!valid.length) return; for (const it of valid) { const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", featured: false, images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now() + Math.random(), ...payload }); } saveProductsCacheSafe(state.products); state.importedItems = state.importedItems.filter((i) => i.price <= 0); renderImportedResults(); renderAdminProductList(); renderCatalog(); showToast("Todos publicados"); }
 
-    function renderAdminCategories() { document.getElementById("admin-categories-list").innerHTML = state.categories.map((cat, idx) => `<div style="display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border:1px solid var(--border); border-radius:8px;"><strong>${cat}</strong><button type="button" class="btn-danger" onclick="removeCategory(${idx})">Eliminar</button></div>`).join(""); }
+    /* CATEGORIES & 3 HOME COVERS */
+    function renderAdminCategories() {
+      document.getElementById("set-show-covers").checked = state.settings.showCovers !== false;
+      const slots = Array.isArray(state.settings.covers) && state.settings.covers.length === 3
+        ? state.settings.covers
+        : [{ category:"Camisetas", image:"" }, { category:"Conjuntos", image:"" }, { category:"Shorts", image:"" }];
+
+      document.getElementById("covers-admin-slots").innerHTML = slots.map((slot, idx) => `
+        <div style="border:1px solid var(--border); border-radius:10px; padding:12px; background:var(--surface);">
+          <label style="font-size:12px; font-weight:800; display:block; margin-bottom:6px;">PORTADA ${idx + 1}</label>
+          <select id="cover-cat-${idx}" class="input" style="margin-bottom:8px;">
+            ${state.categories.map((c) => `<option value="${c}" ${slot.category === c ? "selected" : ""}>${c}</option>`).join("")}
+          </select>
+          <input type="text" id="cover-img-${idx}" class="input" value="${slot.image || ""}" placeholder="URL foto portada (opcional)" />
+        </div>`).join("");
+
+      document.getElementById("admin-categories-list").innerHTML = state.categories.map((cat, idx) => `<div style="display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border:1px solid var(--border); border-radius:8px;"><strong>${cat}</strong><button type="button" class="btn-danger" onclick="removeCategory(${idx})">Eliminar</button></div>`).join("");
+    }
+
+    async function saveHomeCovers() {
+      const showCovers = document.getElementById("set-show-covers").checked;
+      const covers = [0, 1, 2].map((i) => ({
+        category: document.getElementById(`cover-cat-${i}`).value || state.categories[i] || "Camisetas",
+        image: (document.getElementById(`cover-img-${i}`).value || "").trim()
+      }));
+      state.settings = { ...state.settings, showCovers, covers };
+      try {
+        await fetch(`${FIREBASE_URL}/settings.json`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.settings) });
+        renderCatalog();
+        showToast("Portadas de inicio guardadas");
+      } catch (e) { showToast("Error al guardar portadas"); }
+    }
+
     async function addCategory() { const n = (document.getElementById("new-cat-name").value || "").trim(); if (!n || state.categories.some((c) => c.toLowerCase() === n.toLowerCase())) return; state.categories.push(n); document.getElementById("new-cat-name").value = ""; await syncCategories(); }
     async function removeCategory(i) { if (state.categories.length <= 1) return; state.categories.splice(i, 1); await syncCategories(); }
     async function syncCategories() { await fetch(getDbPath("categories"), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.categories) }); localStorage.setItem("camiro_categories_cache", JSON.stringify(state.categories)); renderAdminCategories(); renderAdminFormControls(); renderCategoryBar(); showToast("Categorías guardadas"); }
@@ -946,11 +1294,11 @@
       document.getElementById("set-alias").value = state.settings.alias || ""; document.getElementById("set-cvu").value = state.settings.cvu || ""; document.getElementById("set-holder").value = state.settings.holder || "";
       document.getElementById("set-ship-pickup").value = state.settings.shipPickup ?? 0; document.getElementById("set-ship-moto").value = state.settings.shipMoto ?? 4500;
       document.getElementById("set-ship-sucursal").value = state.settings.shipSucursal ?? 6500; document.getElementById("set-ship-domicilio").value = state.settings.shipDomicilio ?? 8500;
-      document.getElementById("set-disc-6").value = state.settings.disc6 ?? 10; document.getElementById("set-disc-12").value = state.settings.disc12 ?? 15; document.getElementById("set-disc-18").value = state.settings.disc18 ?? 20;
+      document.getElementById("set-disc-6").value = state.settings.disc6 ?? 1000; document.getElementById("set-disc-12").value = state.settings.disc12 ?? 2000; document.getElementById("set-disc-18").value = state.settings.disc18 ?? 3000;
     }
     async function saveSettings() {
-      const s = { pin: (document.getElementById("set-pin").value || "2026").trim(), whatsapp: (document.getElementById("set-whatsapp").value || "5491123226505").trim(), alias: (document.getElementById("set-alias").value || "").trim(), cvu: (document.getElementById("set-cvu").value || "").trim(), holder: (document.getElementById("set-holder").value || "").trim(), shipPickup: Number(document.getElementById("set-ship-pickup").value) || 0, shipMoto: Number(document.getElementById("set-ship-moto").value) || 0, shipSucursal: Number(document.getElementById("set-ship-sucursal").value) || 0, shipDomicilio: Number(document.getElementById("set-ship-domicilio").value) || 0, disc6: Number(document.getElementById("set-disc-6").value) || 0, disc12: Number(document.getElementById("set-disc-12").value) || 0, disc18: Number(document.getElementById("set-disc-18").value) || 0 };
-      await fetch(getDbPath("settings"), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) });
+      const s = { ...state.settings, pin: (document.getElementById("set-pin").value || "2026").trim(), whatsapp: (document.getElementById("set-whatsapp").value || "5491123226505").trim(), alias: (document.getElementById("set-alias").value || "").trim(), cvu: (document.getElementById("set-cvu").value || "").trim(), holder: (document.getElementById("set-holder").value || "").trim(), shipPickup: Number(document.getElementById("set-ship-pickup").value) || 0, shipMoto: Number(document.getElementById("set-ship-moto").value) || 0, shipSucursal: Number(document.getElementById("set-ship-sucursal").value) || 0, shipDomicilio: Number(document.getElementById("set-ship-domicilio").value) || 0, disc6: Number(document.getElementById("set-disc-6").value) || 1000, disc12: Number(document.getElementById("set-disc-12").value) || 2000, disc18: Number(document.getElementById("set-disc-18").value) || 3000 };
+      await fetch(`${FIREBASE_URL}/settings.json`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) });
       state.settings = s; applySettingsToUI(); showToast("Configuración guardada");
     }
 

@@ -233,13 +233,13 @@
     <div class="info-grid">
       <div class="info-card"><h3>Descuento Mayorista Automático</h3><p id="info-wholesale-text">Combiná modelos, talles y categorías en el carrito: $1.000 de descuento por prenda desde 6 unidades, $2.000 por prenda desde 12 unidades y $3.000 por prenda desde 18 unidades.</p></div>
       <div class="info-card"><h3>Envíos y Entregas</h3><p>Moto en CABA y envíos a todo el país por Correo Argentino (a sucursal o domicilio). Retiro sin cargo en Villa Lugano, CABA.</p></div>
-      <div class="info-card"><h3>Medios de Pago y WhatsApp</h3><p id="info-payment-text">Pagos por transferencia bancaria / Mercado Pago o tarjeta de crédito. Armás tu pedido acá y lo coordinamos por WhatsApp.</p></div>
+      <div class="info-card"><h3>Medios de Pago y WhatsApp</h3><p id="info-payment-text">Pagos únicamente por transferencia bancaria. Armás tu pedido acá y lo coordinamos por WhatsApp.</p></div>
     </div>
   </main>
 
   <footer class="footer">
     <div class="footer-inner">
-      <div><strong>CAMIROSTORE.</strong> · Villa Lugano, CABA · Transferencia y Tarjeta de Crédito</div>
+      <div><strong>CAMIROSTORE.</strong> · Villa Lugano, CABA · Pago por Transferencia Bancaria</div>
       <div style="display:flex; gap:8px;">
         <a id="footer-wa-link" href="https://wa.me/5491123226505" target="_blank" rel="noopener" class="btn-outline-sm">WhatsApp</a>
         <button class="btn-outline-sm" onclick="openAdminGate()">Panel Admin</button>
@@ -454,24 +454,11 @@
             <div class="form-group"><label>PIN Panel Admin</label><input type="text" id="set-pin" class="input" /></div>
             <div class="form-group"><label>WhatsApp (ej: 5491123226505)</label><input type="text" id="set-whatsapp" class="input" /></div>
           </div>
-          <h3 style="font-size:16px; font-weight:900; margin:14px 0 10px;">DATOS DE TRANSFERENCIA</h3>
+          <h3 style="font-size:16px; font-weight:900; margin:14px 0 10px;">DATOS DE TRANSFERENCIA BANCARIA</h3>
           <div class="form-grid">
             <div class="form-group"><label>Alias</label><input type="text" id="set-alias" class="input" /></div>
             <div class="form-group"><label>CVU / CBU</label><input type="text" id="set-cvu" class="input" /></div>
             <div class="form-group"><label>Titular</label><input type="text" id="set-holder" class="input" /></div>
-          </div>
-
-          <h3 style="font-size:16px; font-weight:900; margin:14px 0 10px;">TARJETA DE CRÉDITO (CHECKOUT / LINK DE PAGO)</h3>
-          <div class="form-group">
-            <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
-              <input type="checkbox" id="set-card-enabled" checked style="width:17px; height:17px;" />
-              <span>Habilitar pago con Tarjeta de Crédito en el carrito</span>
-            </label>
-          </div>
-          <div class="form-grid">
-            <div class="form-group"><label>Recargo por tarjeta (%) — 0 = mismo precio</label><input type="number" id="set-card-pct" class="input" placeholder="0" /></div>
-            <div class="form-group"><label>Texto de cuotas / aviso en carrito</label><input type="text" id="set-card-subtitle" class="input" placeholder="Link de pago Mercado Pago / Cuotas" /></div>
-            <div class="form-group"><label>Link de pago fijo (opcional)</label><input type="text" id="set-card-link" class="input" placeholder="https://link.mercadopago.com.ar/..." /></div>
           </div>
 
           <h3 style="font-size:16px; font-weight:900; margin:14px 0 10px;">TARIFAS DE ENVÍO ($)</h3>
@@ -522,9 +509,8 @@
       products: [], categories: [...DEFAULT_CATEGORIES], selectedCategory: "Todos",
       cart: savedCart,
       settings: {
-        pin:"2026", whatsapp:"5491123226505", alias:"camirostore.mp", cvu:"", holder:"Graciela Inés Ramunno",
-        cardEnabled: true, cardSurchargePct: 0, cardSubtitle: "Link de pago Mercado Pago / Cuotas",
-        cardPaymentLink: "https://link.mercadopago.com.ar/camirostore",
+        pin:"2026", whatsapp:"5491123226505", alias:"", cvu:"", holder:"Graciela Inés Ramunno",
+        cardEnabled: false,
         customSizes: [],
         shipPickup:0, shipMoto:4500, shipSucursal:6500, shipDomicilio:8500,
         disc6:1000, disc12:2000, disc18:3000,
@@ -643,10 +629,10 @@
           if (m.disc6 !== undefined && Number(m.disc6) > 0 && Number(m.disc6) <= 100) { m.disc6 = 1000; fix = true; }
           if (m.disc12 !== undefined && Number(m.disc12) > 0 && Number(m.disc12) <= 100) { m.disc12 = 2000; fix = true; }
           if (m.disc18 !== undefined && Number(m.disc18) > 0 && Number(m.disc18) <= 100) { m.disc18 = 3000; fix = true; }
-          if (m.cardPaymentLink === undefined) { m.cardPaymentLink = "https://link.mercadopago.com.ar/camirostore"; fix = true; }
+          if (m.cardEnabled || m.cardPaymentLink) { m.cardEnabled = false; m.cardPaymentLink = ""; fix = true; }
           if (!Array.isArray(m.customSizes)) m.customSizes = [];
           delete m.mpCheckoutApiUrl;
-          state.settings = { ...state.settings, ...m };
+          state.settings = { ...state.settings, ...m, cardEnabled: false };
           if (fix) fetch(`${FIREBASE_URL}/settings.json`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.settings) }).catch(() => {});
           applySettingsToUI();
           populateStoreFilters();
@@ -692,10 +678,7 @@
       document.getElementById("float-wa-link").href = `https://wa.me/${wa}?text=${encodeURIComponent("Hola CAMIROSTORE! Tengo una consulta.")}`;
       document.getElementById("wholesale-hint").textContent = `Mayorista: ${formatARS(state.settings.disc6)} OFF c/u (+6 u.) · ${formatARS(state.settings.disc12)} OFF c/u (+12 u.) · ${formatARS(state.settings.disc18)} OFF c/u (+18 u.)`;
       document.getElementById("info-wholesale-text").textContent = `Combiná modelos, talles y categorías en el carrito: ${formatARS(state.settings.disc6)} de descuento por prenda desde 6 unidades, ${formatARS(state.settings.disc12)} por prenda desde 12 unidades y ${formatARS(state.settings.disc18)} por prenda desde 18 unidades.`;
-      const payTxt = state.settings.cardEnabled !== false
-        ? `Pagos por transferencia bancaria / Mercado Pago o tarjeta de crédito${Number(state.settings.cardSurchargePct) > 0 ? ` (+${state.settings.cardSurchargePct}% recargo)` : ""}. Armás tu pedido acá y lo coordinamos por WhatsApp.`
-        : "Pagos únicamente por transferencia bancaria / Mercado Pago. Armás tu pedido acá y lo coordinamos por WhatsApp.";
-      document.getElementById("info-payment-text").textContent = payTxt;
+      document.getElementById("info-payment-text").textContent = "Pagos únicamente por transferencia bancaria. Armás tu pedido acá y lo coordinamos por WhatsApp.";
     }
 
     function renderCategoryBar() {
@@ -868,7 +851,7 @@
       const sizeEntries = getOrderedSizes(p.sizes);
       const sizesHtml = sizeEntries.length ? `<div class="option-group"><span class="option-label">Seleccioná tu talle:</span><div class="option-pills">${sizeEntries.map(([sz, st]) => `<button class="opt-pill ${currentDetailState.size === sz ? "active" : ""}" ${st === "out" ? "disabled" : ""} onclick="selectDetailSize('${sz.replace(/'/g, "\\'")}')">${sz} ${st === "out" ? "(Agotado)" : ""}</button>`).join("")}</div></div>` : "";
       const dorsalesHtml = dorsales.length ? `<div class="option-group"><span class="option-label">Opción de dorsal / nombre:</span><div class="option-pills">${dorsales.map((d, idx) => `<button class="opt-pill ${currentDetailState.dorsalIndex === idx ? "active" : ""}" onclick="selectDetailDorsal(${idx})">${d.name} ${Number(d.price) > 0 ? `(+${formatARS(d.price)})` : ""}</button>`).join("")}</div></div>` : "";
-      const payInfo = state.settings.cardEnabled !== false ? `<div style="margin-top:8px; font-size:12px; color:var(--muted);">💳 Aceptamos Transferencia y Tarjeta de Crédito</div>` : "";
+      const payInfo = `<div style="margin-top:8px; font-size:12px; color:var(--muted);">🏦 Pago únicamente por transferencia bancaria</div>`;
       document.getElementById("product-detail-content").innerHTML = `<div class="detail-grid"><div>${mainImg}${thumbsHtml}</div><div><div class="card-cats" style="margin-bottom:5px;">${p.categories.join(" · ")}</div><h2 style="font-size:20px; font-weight:900; margin-bottom:8px;">${p.name}</h2><div class="card-price-row"><span style="font-size:25px; font-weight:900;">${formatARS(activePrice)}</span>${p.oldPrice > activePrice ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}</div><div class="wholesale-box"><strong>Precios mayoristas llevando surtido:</strong><br/>+6 prendas: <strong>${formatARS(p6)}</strong> c/u (-${formatARS(d6)}) · +12 prendas: <strong>${formatARS(p12)}</strong> c/u (-${formatARS(d12)}) · +18 prendas: <strong>${formatARS(p18)}</strong> c/u (-${formatARS(d18)})</div>${sizesHtml}${dorsalesHtml}<button class="btn-primary" style="width:100%; padding:14px; margin-top:16px; font-size:14px;" onclick="addCurrentToCart()">Agregar al carrito — ${formatARS(activePrice)}</button>${payInfo}${p.description ? `<div class="detail-desc">${p.description}</div>` : ""}</div></div>`;
     }
 
@@ -902,32 +885,25 @@
       const discountPerUnit = totalUnits >= 18 ? (Number(state.settings.disc18) || 3000) : totalUnits >= 12 ? (Number(state.settings.disc12) || 2000) : totalUnits >= 6 ? (Number(state.settings.disc6) || 1000) : 0;
       const discountAmount = totalUnits * discountPerUnit;
       const afterDiscount = Math.max(0, subtotal - discountAmount);
-      const payMethod = document.getElementById("checkout-payment")?.value || "transferencia";
-      const cardPct = (payMethod === "tarjeta" && state.settings.cardEnabled !== false) ? (Number(state.settings.cardSurchargePct) || 0) : 0;
-      const cardSurcharge = Math.round(afterDiscount * (cardPct / 100));
       const shipMethod = document.getElementById("checkout-shipping")?.value || "pickup";
       const shipMap = { pickup: state.settings.shipPickup, moto: state.settings.shipMoto, sucursal: state.settings.shipSucursal, domicilio: state.settings.shipDomicilio };
       const shippingCost = Number(shipMap[shipMethod]) || 0;
-      return { totalUnits, subtotal, discountPerUnit, discountAmount, payMethod, cardPct, cardSurcharge, shipMethod, shippingCost, total: afterDiscount + cardSurcharge + shippingCost };
+      return { totalUnits, subtotal, discountPerUnit, discountAmount, shipMethod, shippingCost, total: afterDiscount + shippingCost };
     }
 
     function renderCart() {
       const container = document.getElementById("cart-content");
       if (!state.cart.length) { container.innerHTML = `<p style="text-align:center; padding:26px 0; color:var(--muted);">Tu carrito está vacío.</p>`; return; }
       const prevShip = document.getElementById("checkout-shipping")?.value || "pickup";
-      const prevPay = document.getElementById("checkout-payment")?.value || "transferencia";
       const prevName = document.getElementById("checkout-name")?.value || "";
       const prevPhone = document.getElementById("checkout-phone")?.value || "";
       const prevAddr = document.getElementById("checkout-address")?.value || "";
-      const cardAllowed = state.settings.cardEnabled !== false;
-      const cardPct = Number(state.settings.cardSurchargePct) || 0;
-      const cardLabel = `Tarjeta de crédito${cardPct > 0 ? ` (+${cardPct}% recargo)` : " (Mercado Pago / Cuotas)"}`;
 
       const itemsHtml = state.cart.map((item, idx) => `<div class="cart-item">${item.image ? `<img src="${item.image}" alt="" />` : `<div style="width:56px;height:56px;border-radius:8px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;">CS</div>`}<div style="flex:1;"><div style="font-weight:800; font-size:13.5px;">${item.name}</div><div style="font-size:12px; color:var(--muted);">Talle: <strong>${item.size}</strong> ${item.dorsal ? `· Dorsal: <strong>${item.dorsal}</strong>` : ""}</div><div style="font-weight:700; font-size:13px;">${formatARS(item.unitPrice)} c/u</div></div><div class="qty-ctrl"><button onclick="changeCartQty(${idx}, -1)">-</button><span>${item.qty}</span><button onclick="changeCartQty(${idx}, 1)">+</button></div></div>`).join("");
       container.innerHTML = `<div>${itemsHtml}</div><div style="margin-top:14px;">
         <div class="form-grid">
           <div class="form-group"><label>Método de entrega *</label><select id="checkout-shipping" class="input" onchange="updateCartSummaryBox()"><option value="pickup" ${prevShip === "pickup" ? "selected" : ""}>Retiro en Villa Lugano, CABA (${formatARS(state.settings.shipPickup)})</option><option value="moto" ${prevShip === "moto" ? "selected" : ""}>Moto en CABA (${formatARS(state.settings.shipMoto)})</option><option value="sucursal" ${prevShip === "sucursal" ? "selected" : ""}>Correo Argentino a Sucursal (${formatARS(state.settings.shipSucursal)})</option><option value="domicilio" ${prevShip === "domicilio" ? "selected" : ""}>Correo Argentino a Domicilio (${formatARS(state.settings.shipDomicilio)})</option></select></div>
-          <div class="form-group"><label>Medio de pago *</label><select id="checkout-payment" class="input" onchange="updateCartSummaryBox()"><option value="transferencia" ${prevPay === "transferencia" ? "selected" : ""}>Transferencia bancaria / Mercado Pago</option>${cardAllowed ? `<option value="tarjeta" ${prevPay === "tarjeta" ? "selected" : ""}>${cardLabel}</option>` : ""}</select></div>
+          <div class="form-group"><label>Medio de pago *</label><input type="text" class="input" value="Transferencia bancaria" readonly style="background:var(--surface); font-weight:700;" /></div>
         </div>
         <div class="form-grid"><div class="form-group"><label>Tu nombre y apellido *</label><input type="text" id="checkout-name" class="input" value="${prevName}" placeholder="Ej: Juan Pérez" /></div><div class="form-group"><label>Tu WhatsApp *</label><input type="text" id="checkout-phone" class="input" value="${prevPhone}" placeholder="Ej: 11 2345 6789" /></div></div>
         <div class="form-group"><label>Dirección / Localidad / CP</label><input type="text" id="checkout-address" class="input" value="${prevAddr}" placeholder="Calle, altura, localidad y CP" /></div>
@@ -943,24 +919,15 @@
       const payBox = document.getElementById("payment-details-box");
       if (!box) return;
       const t = getCartTotals();
-      const fixedLink = (state.settings.cardPaymentLink || "").trim();
 
       if (payBox) {
-        if (t.payMethod === "tarjeta") {
-          payBox.innerHTML = `<strong>💳 Pago con Tarjeta de Crédito:</strong><br/>${state.settings.cardSubtitle || "Link de pago Mercado Pago / Cuotas"}.
-            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px;">
-              <span>Monto a ingresar: <strong>${formatARS(t.total)}</strong></span>
-              <button type="button" class="btn-secondary" style="padding:4px 9px; font-size:12px;" onclick="copyTextQuick('${t.total}', 'Monto ${formatARS(t.total)} copiado')">📋 Copiar monto</button>
-              ${fixedLink ? `<a href="${fixedLink}" target="_blank" rel="noopener" class="btn-outline-sm" style="padding:4px 9px; font-size:12px;">Abrir link de pago →</a>` : ""}
-            </div>`;
-        } else {
-          payBox.innerHTML = `<strong>🏦 Pago por transferencia:</strong><br/>Alias: <strong>${state.settings.alias || "-"}</strong> · Titular: <strong>${state.settings.holder || "-"}</strong>${state.settings.cvu ? `<br/>CVU/CBU: <strong>${state.settings.cvu}</strong>` : ""}`;
-        }
+        const aliasHtml = state.settings.alias ? `Alias: <strong>${state.settings.alias}</strong> <button type="button" class="btn-secondary" style="padding:2px 7px; font-size:11px; margin-left:4px;" onclick="copyTextQuick('${state.settings.alias}', 'Alias copiado')">📋 Copiar</button>` : "";
+        const cvuHtml = state.settings.cvu ? `<br/>CVU/CBU: <strong>${state.settings.cvu}</strong> <button type="button" class="btn-secondary" style="padding:2px 7px; font-size:11px; margin-left:4px;" onclick="copyTextQuick('${state.settings.cvu}', 'CVU/CBU copiado')">📋 Copiar</button>` : "";
+        payBox.innerHTML = `<strong>🏦 Pago por transferencia bancaria:</strong><br/>${aliasHtml}${aliasHtml && state.settings.holder ? " · " : ""}Titular: <strong>${state.settings.holder || "-"}</strong>${cvuHtml}${!state.settings.alias && !state.settings.cvu ? "<br/><span style='color:var(--muted);'>Te pasamos los datos bancarios por WhatsApp al confirmar el pedido.</span>" : ""}`;
       }
       box.innerHTML = `<div style="border-top:1px solid var(--border); padding-top:10px; font-size:14px; display:flex; flex-direction:column; gap:5px;">
         <div style="display:flex; justify-content:space-between;"><span>Subtotal (${t.totalUnits} u.):</span><strong>${formatARS(t.subtotal)}</strong></div>
         ${t.discountPerUnit > 0 ? `<div style="display:flex; justify-content:space-between; color:var(--green);"><span>Descuento mayorista (${formatARS(t.discountPerUnit)} OFF c/u):</span><strong>-${formatARS(t.discountAmount)}</strong></div>` : ""}
-        ${t.cardSurcharge > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Recargo tarjeta (${t.cardPct}%):</span><strong>+${formatARS(t.cardSurcharge)}</strong></div>` : ""}
         <div style="display:flex; justify-content:space-between;"><span>Envío:</span><strong>${formatARS(t.shippingCost)}</strong></div>
         <div style="display:flex; justify-content:space-between; font-size:17px; font-weight:900; border-top:1px solid var(--border); padding-top:7px;"><span>TOTAL A PAGAR:</span><span>${formatARS(t.total)}</span></div>
       </div>`;
@@ -973,14 +940,13 @@
       if (!name) { showToast("Ingresá tu nombre"); return; }
       const t = getCartTotals();
       const shipLabels = { pickup: "Retiro en Villa Lugano, CABA", moto: "Moto en CABA", sucursal: "Correo Argentino a Sucursal", domicilio: "Correo Argentino a Domicilio" };
-      const payLabel = t.payMethod === "tarjeta" ? `Tarjeta de crédito${t.cardPct > 0 ? ` (+${t.cardPct}%)` : ""}` : "Transferencia bancaria / Mercado Pago";
-      const fixedLink = (state.settings.cardPaymentLink || "").trim();
+      const payLabel = "Transferencia bancaria";
 
       try {
         await fetch(getDbPath("orders"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ customerName: name, customerPhone: phone, address, shippingMethod: shipLabels[t.shipMethod], paymentMethod: payLabel, cardSurcharge: t.cardSurcharge, shippingCost: t.shippingCost, subtotal: t.subtotal, discountPerUnit: t.discountPerUnit, discountAmount: t.discountAmount, total: t.total, items: state.cart, status: "Pendiente", tracking: "", createdAt: Date.now() })
+          body: JSON.stringify({ customerName: name, customerPhone: phone, address, shippingMethod: shipLabels[t.shipMethod], paymentMethod: payLabel, shippingCost: t.shippingCost, subtotal: t.subtotal, discountPerUnit: t.discountPerUnit, discountAmount: t.discountAmount, total: t.total, items: state.cart, status: "Pendiente", tracking: "", createdAt: Date.now() })
         });
       } catch (e) {}
 
@@ -989,12 +955,10 @@
         phone ? `Tel: ${phone}` : "",
         `Entrega: ${shipLabels[t.shipMethod]}${address ? ` (${address})` : ""}`,
         `Medio de pago: ${payLabel}`,
-        (t.payMethod === "tarjeta" && fixedLink) ? `Link de pago: ${fixedLink}` : "",
         "",
         ...state.cart.map((i) => `• ${i.qty}x ${i.name} | Talle: ${i.size}${i.dorsal ? ` | ${i.dorsal}` : ""} — ${formatARS(i.unitPrice * i.qty)}`),
         "",
         t.discountPerUnit > 0 ? `Descuento mayorista (${formatARS(t.discountPerUnit)} OFF c/u): -${formatARS(t.discountAmount)}` : "",
-        t.cardSurcharge > 0 ? `Recargo tarjeta (${t.cardPct}%): +${formatARS(t.cardSurcharge)}` : "",
         `Envío: ${formatARS(t.shippingCost)}`,
         `Total a pagar: ${formatARS(t.total)}`
       ].filter(Boolean);
@@ -1633,10 +1597,6 @@
       document.getElementById("set-alias").value = state.settings.alias || "";
       document.getElementById("set-cvu").value = state.settings.cvu || "";
       document.getElementById("set-holder").value = state.settings.holder || "";
-      document.getElementById("set-card-enabled").checked = state.settings.cardEnabled !== false;
-      document.getElementById("set-card-pct").value = state.settings.cardSurchargePct ?? 0;
-      document.getElementById("set-card-subtitle").value = state.settings.cardSubtitle || "Link de pago Mercado Pago / Cuotas";
-      document.getElementById("set-card-link").value = state.settings.cardPaymentLink || "";
       document.getElementById("set-ship-pickup").value = state.settings.shipPickup ?? 0;
       document.getElementById("set-ship-moto").value = state.settings.shipMoto ?? 4500;
       document.getElementById("set-ship-sucursal").value = state.settings.shipSucursal ?? 6500;
@@ -1654,10 +1614,8 @@
         alias: (document.getElementById("set-alias").value || "").trim(),
         cvu: (document.getElementById("set-cvu").value || "").trim(),
         holder: (document.getElementById("set-holder").value || "").trim(),
-        cardEnabled: document.getElementById("set-card-enabled").checked,
-        cardSurchargePct: Math.max(0, Number(document.getElementById("set-card-pct").value) || 0),
-        cardSubtitle: (document.getElementById("set-card-subtitle").value || "").trim(),
-        cardPaymentLink: (document.getElementById("set-card-link").value || "").trim(),
+        cardEnabled: false,
+        cardPaymentLink: "",
         shipPickup: Number(document.getElementById("set-ship-pickup").value) || 0,
         shipMoto: Number(document.getElementById("set-ship-moto").value) || 0,
         shipSucursal: Number(document.getElementById("set-ship-sucursal").value) || 0,

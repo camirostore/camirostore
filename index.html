@@ -48,13 +48,13 @@
 
     .container { max-width:1280px; margin:0 auto; padding:22px 18px 60px; }
 
-    .covers-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; margin-bottom:28px; }
+    .covers-grid { display:grid; grid-template-columns:repeat(3, 1fr); align-items:start; gap:16px; margin-bottom:28px; }
     @media (max-width:768px) { .covers-grid { grid-template-columns:1fr; gap:12px; } }
-    .cover-card { position:relative; height:195px; border-radius:14px; overflow:hidden; background:#141414; border:1px solid var(--border); cursor:pointer; display:flex; align-items:flex-end; }
-    @media (max-width:768px) { .cover-card { height:135px; } }
-    .cover-card img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:transform .3s ease; opacity:.86; }
-    .cover-card:hover img { transform:scale(1.05); }
-    .cover-overlay { position:relative; z-index:2; width:100%; padding:18px; background:linear-gradient(to top, rgba(0,0,0,.85) 0%, rgba(0,0,0,.35) 60%, transparent 100%); color:#fff; display:flex; align-items:flex-end; justify-content:space-between; gap:10px; }
+    .cover-card { position:relative; border-radius:14px; overflow:hidden; background:#141414; border:1px solid var(--border); cursor:pointer; }
+    .cover-card.no-img { aspect-ratio:1/1; }
+    .cover-card img { width:100%; height:auto; display:block; transition:transform .3s ease; opacity:.92; }
+    .cover-card:hover img { transform:scale(1.04); }
+    .cover-overlay { position:absolute; left:0; right:0; bottom:0; z-index:2; width:100%; padding:18px; background:linear-gradient(to top, rgba(0,0,0,.85) 0%, rgba(0,0,0,.35) 65%, transparent 100%); color:#fff; display:flex; align-items:flex-end; justify-content:space-between; gap:10px; }
     .cover-title { font-size:18px; font-weight:900; letter-spacing:-.3px; text-transform:uppercase; }
     .cover-sub { font-size:12px; opacity:.85; margin-top:2px; }
     .cover-cta { background:#fff; color:#000; font-size:11.5px; font-weight:800; padding:6px 12px; border-radius:999px; white-space:nowrap; }
@@ -165,8 +165,8 @@
     .tag-warn { display:inline-block; background:var(--red-bg); color:var(--red); border:1px solid #f5c2c7; font-size:10.5px; font-weight:800; padding:1px 6px; border-radius:5px; margin-left:5px; vertical-align:middle; }
     .star-btn { border:1px solid var(--border); background:#fff; border-radius:8px; width:32px; height:32px; font-size:16px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
     .star-btn.active { background:#111; color:#ffd54f; border-color:#111; }
-    .cover-preview-box { position:relative; width:100%; height:110px; border-radius:8px; overflow:hidden; background:#141414; border:1px solid var(--border); margin-bottom:8px; display:flex; align-items:center; justify-content:center; color:#aaa; font-size:11.5px; font-weight:700; }
-    .cover-preview-box img { width:100%; height:100%; object-fit:cover; }
+    .cover-preview-box { position:relative; width:100%; min-height:110px; border-radius:8px; overflow:hidden; background:#141414; border:1px solid var(--border); margin-bottom:8px; display:flex; align-items:center; justify-content:center; color:#aaa; font-size:11.5px; font-weight:700; }
+    .cover-preview-box img { width:100%; height:auto; display:block; }
     .imported-card { border:1.5px solid #000; border-radius:12px; padding:16px; margin-bottom:16px; background:#fff; }
     .imported-preview-text { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px; font-size:13px; line-height:1.5; white-space:pre-line; margin:10px 0; }
     .download-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:12px; }
@@ -789,7 +789,7 @@
           const cat = slot.category || state.categories[i] || "Camisetas";
           const catProds = state.products.filter((p) => Array.isArray(p.categories) && p.categories.includes(cat));
           const autoImg = slot.image || catProds.find((p) => p.images?.length)?.images[0] || "";
-          return `<div class="cover-card" onclick="selectCategory('${cat.replace(/'/g, "\\'")}', true)">
+          return `<div class="cover-card ${autoImg ? "" : "no-img"}" onclick="selectCategory('${cat.replace(/'/g, "\\'")}', true)">
             ${autoImg ? `<img src="${autoImg}" alt="${cat}" loading="lazy" />` : ""}
             <div class="cover-overlay">
               <div><div class="cover-title">${cat}</div><div class="cover-sub">${catProds.length} ${catProds.length === 1 ? "prenda" : "prendas"}</div></div>

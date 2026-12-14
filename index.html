@@ -12,6 +12,7 @@
       });
     }
   </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
@@ -143,8 +144,10 @@
     .input:focus { border-color:#000; }
     .btn-primary { padding:11px 18px; border-radius:8px; border:none; background:#000; color:#fff; font-weight:800; font-size:13px; text-transform:uppercase; }
     .btn-primary:hover { opacity:.88; }
+    .btn-primary:disabled { opacity:.5; cursor:not-allowed; }
     .btn-secondary { padding:9px 14px; border-radius:8px; border:1px solid var(--border); background:#fff; font-weight:700; font-size:13px; }
     .btn-secondary:hover { border-color:#000; }
+    .btn-secondary:disabled { opacity:.5; cursor:not-allowed; }
     .btn-danger { padding:7px 11px; border-radius:8px; border:1px solid #f5c2c7; background:var(--red-bg); color:var(--red); font-weight:700; font-size:12px; }
     .toggle-chip { padding:7px 12px; border-radius:8px; border:1px solid var(--border); background:#fff; font-size:13px; font-weight:600; }
     .toggle-chip.active { background:#000; color:#fff; border-color:#000; }
@@ -166,6 +169,7 @@
     .cover-preview-box img { width:100%; height:100%; object-fit:cover; }
     .imported-card { border:1.5px solid #000; border-radius:12px; padding:16px; margin-bottom:16px; background:#fff; }
     .imported-preview-text { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px; font-size:13px; line-height:1.5; white-space:pre-line; margin:10px 0; }
+    .download-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:12px; }
     .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); z-index:12000; background:#000; color:#fff; padding:11px 18px; border-radius:999px; font-size:13px; font-weight:700; box-shadow:0 10px 28px rgba(0,0,0,.25); display:none; }
     .toast.show { display:block; }
   </style>
@@ -377,6 +381,22 @@
         </div>
 
         <div class="card-box">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+            <h3 style="font-size:15.5px; font-weight:900;">📥 DESCARGAR FOTOS (CALIDAD ORIGINAL)</h3>
+            <span style="font-size:12px; color:var(--muted);">Sin recompresión · Archivos originales</span>
+          </div>
+          <div class="download-bar">
+            <button type="button" class="btn-primary" id="dl-all-flat-btn" onclick="downloadAllPhotosZip(false)">📦 Todas las fotos (ZIP)</button>
+            <button type="button" class="btn-secondary" id="dl-all-cats-btn" onclick="downloadAllPhotosZip(true)">🗂️ Dividido por categorías (ZIP)</button>
+            <div style="display:flex; gap:6px; flex:1; min-width:230px;">
+              <select id="download-cat-select" class="input" style="padding:8px 10px; font-size:13px;"></select>
+              <button type="button" class="btn-secondary" id="dl-one-cat-btn" style="white-space:nowrap;" onclick="downloadCategoryPhotosZip()">📁 Descargar categoría</button>
+            </div>
+          </div>
+          <div id="photo-download-status" style="font-size:12.5px; font-weight:700; color:var(--green); margin-top:8px; display:none;"></div>
+        </div>
+
+        <div class="card-box">
           <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
             <div>
               <h3 style="font-size:16px; font-weight:900;">CATÁLOGO ACTUAL (<span id="admin-total-count">0</span>)</h3>
@@ -385,6 +405,7 @@
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button type="button" class="btn-secondary" onclick="toggleSelectVisibleAdmin()">Seleccionar visibles</button>
               <button type="button" class="btn-secondary" id="clear-select-btn" onclick="clearAdminSelection()" style="display:none;">Deseleccionar</button>
+              <button type="button" class="btn-secondary" id="bulk-download-btn" onclick="downloadSelectedProductsPhotosZip()" style="display:none;">📥 Fotos (0)</button>
               <button type="button" class="btn-primary" id="bulk-edit-btn" onclick="openBulkModal()" style="display:none;">Editar masivamente (0)</button>
             </div>
           </div>
@@ -982,6 +1003,11 @@
       const filterSel = document.getElementById("admin-cat-filter");
       const cur = filterSel.value || "Todos";
       filterSel.innerHTML = `<option value="Todos">Todas las categorías</option>` + state.categories.map((c) => `<option value="${c}" ${cur === c ? "selected" : ""}>${c}</option>`).join("");
+      const dlCatSel = document.getElementById("download-cat-select");
+      if (dlCatSel) {
+        const curDl = dlCatSel.value || state.categories[0] || "";
+        dlCatSel.innerHTML = state.categories.map((c) => `<option value="${c}" ${curDl === c ? "selected" : ""}>${c}</option>`).join("");
+      }
       renderSizeChips(); renderFormDorsales(); renderFormImages();
     }
     function toggleFormCategory(cat) { if (selectedFormCategories.has(cat)) { if (selectedFormCategories.size > 1) selectedFormCategories.delete(cat); } else selectedFormCategories.add(cat); renderAdminFormControls(); }
@@ -1059,6 +1085,207 @@
     function addImageUrl() { const u = (document.getElementById("prod-img-url").value || "").trim(); if (!u) return; state.formImages.push(u); document.getElementById("prod-img-url").value = ""; renderFormImages(); }
     function removeFormImage(i) { state.formImages.splice(i, 1); renderFormImages(); }
     function renderFormImages() { document.getElementById("prod-imgs-preview").innerHTML = state.formImages.map((src, i) => `<div class="preview-img-item"><img src="${src}" alt="" /><button type="button" class="preview-img-del" onclick="removeFormImage(${i})">✕</button></div>`).join(""); }
+
+    /* =========================================================================
+       DESCARGA DE FOTOS EN CALIDAD ORIGINAL (ZIP / POR CATEGORÍA / POR PRODUCTO)
+       ========================================================================= */
+    function sanitizeFileName(str) {
+      return String(str || "IMAGEN")
+        .replace(/[\\/:*?"<>|]+/g, "-")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 110) || "IMAGEN";
+    }
+
+    function extFromMime(mime) {
+      const m = String(mime || "").toLowerCase();
+      if (m.includes("png")) return "png";
+      if (m.includes("webp")) return "webp";
+      if (m.includes("gif")) return "gif";
+      return "jpg";
+    }
+
+    async function extractOriginalImageEntry(src) {
+      const str = String(src || "").trim();
+      if (!str) return null;
+      const dataMatch = str.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+      if (dataMatch) {
+        const ext = extFromMime(dataMatch[1]);
+        return { kind: "base64", data: dataMatch[2], ext, mime: `image/${dataMatch[1]}` };
+      }
+      const resp = await fetch(str);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      let ext = extFromMime(blob.type);
+      if (!blob.type || blob.type === "application/octet-stream") {
+        const urlExt = (str.split("?")[0].match(/\.([a-zA-Z0-9]{3,4})$/) || [])[1];
+        if (urlExt) ext = urlExt.toLowerCase();
+      }
+      return { kind: "blob", data: blob, ext, mime: blob.type || "image/jpeg" };
+    }
+
+    function triggerBlobDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 1500);
+    }
+
+    function setPhotoDownloadStatus(text) {
+      const el = document.getElementById("photo-download-status");
+      if (!el) return;
+      if (!text) {
+        el.style.display = "none";
+        el.textContent = "";
+      } else {
+        el.style.display = "block";
+        el.textContent = text;
+      }
+    }
+
+    function toggleDownloadButtonsDisabled(disabled) {
+      ["dl-all-flat-btn", "dl-all-cats-btn", "dl-one-cat-btn", "bulk-download-btn"].forEach((id) => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = disabled;
+      });
+    }
+
+    function getUniqueZipPath(usedSet, folderPrefix, baseName, indexNum, totalForProd, ext) {
+      const suffix = totalForProd > 1 ? ` (${indexNum + 1})` : "";
+      let candidate = `${folderPrefix}${baseName}${suffix}.${ext}`;
+      let dup = 2;
+      while (usedSet.has(candidate.toLowerCase())) {
+        candidate = `${folderPrefix}${baseName}${suffix} [${dup}].${ext}`;
+        dup++;
+      }
+      usedSet.add(candidate.toLowerCase());
+      return candidate;
+    }
+
+    async function buildAndDownloadZip(productList, zipFilename, groupByCategory = false) {
+      if (typeof JSZip === "undefined") {
+        showToast("No se pudo cargar el generador ZIP. Revisá tu conexión.");
+        return;
+      }
+      const validProds = productList.filter((p) => Array.isArray(p.images) && p.images.some((img) => String(img || "").trim() !== ""));
+      if (!validProds.length) {
+        showToast("No hay fotos cargadas en esos productos");
+        return;
+      }
+
+      toggleDownloadButtonsDisabled(true);
+      const zip = new JSZip();
+      const usedPaths = new Set();
+      const failedUrls = [];
+      let addedFiles = 0;
+
+      try {
+        for (let i = 0; i < validProds.length; i++) {
+          const p = validProds[i];
+          setPhotoDownloadStatus(`Preparando fotos (${i + 1} de ${validProds.length} productos)...`);
+          const cleanProdName = sanitizeFileName(p.name);
+          const imgs = p.images.filter((img) => String(img || "").trim() !== "");
+          const folders = groupByCategory
+            ? ((Array.isArray(p.categories) && p.categories.length ? p.categories : ["Sin categoría"]).map((c) => `${sanitizeFileName(c)}/`))
+            : [""];
+
+          for (let j = 0; j < imgs.length; j++) {
+            try {
+              const entry = await extractOriginalImageEntry(imgs[j]);
+              if (!entry) continue;
+              for (const folder of folders) {
+                const path = getUniqueZipPath(usedPaths, folder, cleanProdName, j, imgs.length, entry.ext);
+                if (entry.kind === "base64") {
+                  zip.file(path, entry.data, { base64: true });
+                } else {
+                  zip.file(path, entry.data);
+                }
+                addedFiles++;
+              }
+            } catch (err) {
+              failedUrls.push(`${p.name}: ${imgs[j]}`);
+            }
+          }
+        }
+
+        if (failedUrls.length) {
+          zip.file("_ENLACES_EXTERNOS_BLOQUEADOS.txt", "Estas imágenes externas no pudieron empaquetarse por bloqueo del servidor origen:\n\n" + failedUrls.join("\n"));
+        }
+
+        if (!addedFiles) {
+          showToast("No se pudieron descargar las imágenes");
+          return;
+        }
+
+        setPhotoDownloadStatus(`Comprimiendo archivo ZIP (${addedFiles} archivos)...`);
+        const zipBlob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+        triggerBlobDownload(zipBlob, zipFilename);
+        showToast(`✓ Descarga iniciada (${addedFiles} fotos)`);
+      } catch (e) {
+        showToast("Error al generar el archivo ZIP");
+      } finally {
+        toggleDownloadButtonsDisabled(false);
+        setPhotoDownloadStatus("");
+      }
+    }
+
+    async function downloadAllPhotosZip(byCategory = false) {
+      const dateTag = new Date().toISOString().slice(0, 10);
+      const name = byCategory ? `CAMIROSTORE_CATEGORIAS_${dateTag}.zip` : `CAMIROSTORE_TODAS_LAS_FOTOS_${dateTag}.zip`;
+      await buildAndDownloadZip(state.products, name, byCategory);
+    }
+
+    async function downloadCategoryPhotosZip(explicitCat = null) {
+      const cat = explicitCat || document.getElementById("download-cat-select")?.value || "";
+      if (!cat) return;
+      const prods = state.products.filter((p) => Array.isArray(p.categories) && p.categories.includes(cat));
+      const cleanCat = sanitizeFileName(cat).replace(/\s+/g, "_");
+      await buildAndDownloadZip(prods, `CAMIROSTORE_${cleanCat}.zip`, false);
+    }
+
+    async function downloadSelectedProductsPhotosZip() {
+      const prods = state.products.filter((p) => state.selectedAdminIds.has(p.id));
+      if (!prods.length) return;
+      await buildAndDownloadZip(prods, `CAMIROSTORE_SELECCION_${prods.length}_PRODUCTOS.zip`, false);
+    }
+
+    async function downloadSingleProductPhotos(id) {
+      const p = state.products.find((x) => x.id === id);
+      if (!p) return;
+      const imgs = (p.images || []).filter((img) => String(img || "").trim() !== "");
+      if (!imgs.length) {
+        showToast("Este producto no tiene fotos cargadas");
+        return;
+      }
+      const cleanName = sanitizeFileName(p.name);
+      if (imgs.length === 1) {
+        try {
+          const entry = await extractOriginalImageEntry(imgs[0]);
+          if (!entry) return;
+          let blob;
+          if (entry.kind === "base64") {
+            const byteChars = atob(entry.data);
+            const byteNums = new Array(byteChars.length);
+            for (let i = 0; i < byteChars.length; i++) byteNums[i] = byteChars.charCodeAt(i);
+            blob = new Blob([new Uint8Array(byteNums)], { type: entry.mime });
+          } else {
+            blob = entry.data;
+          }
+          triggerBlobDownload(blob, `${cleanName}.${entry.ext}`);
+          showToast("✓ Foto descargada en calidad original");
+        } catch (e) {
+          window.open(imgs[0], "_blank");
+        }
+        return;
+      }
+      await buildAndDownloadZip([p], `${cleanName}.zip`, false);
+    }
 
     function resetProductForm() {
       document.getElementById("edit-prod-id").value = ""; document.getElementById("prod-form-title").textContent = "+ AGREGAR NUEVO PRODUCTO";
@@ -1172,19 +1399,21 @@
       if (!items.length) { listEl.innerHTML = `<p style="color:var(--muted); font-size:13px;">No hay productos en este filtro.</p>`; return; }
       listEl.innerHTML = items.map((p) => {
         const safeId = p.id.replace(/'/g, "\\'");
-        const hasPhoto = Array.isArray(p.images) && p.images.length > 0;
+        const validImgs = Array.isArray(p.images) ? p.images.filter((img) => String(img || "").trim() !== "") : [];
+        const hasPhoto = validImgs.length > 0;
         const sizesArr = getOrderedSizes(p.sizes);
         const hasSize = sizesArr.length > 0;
         const sizesTxt = hasSize ? sizesArr.map(([s]) => s).join(", ") : "";
         return `<div class="admin-prod-row">
           <input type="checkbox" ${state.selectedAdminIds.has(p.id) ? "checked" : ""} onchange="toggleAdminSelect('${safeId}', this.checked)" style="width:17px; height:17px; cursor:pointer;" />
-          ${hasPhoto ? `<img src="${p.images[0]}" alt="" />` : `<div style="width:50px;height:50px;border-radius:8px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;flex-shrink:0;text-align:center;">SIN FOTO</div>`}
+          ${hasPhoto ? `<img src="${validImgs[0]}" alt="" />` : `<div style="width:50px;height:50px;border-radius:8px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;flex-shrink:0;text-align:center;">SIN FOTO</div>`}
           <div style="flex:1; min-width:0;">
             <div style="font-weight:800; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.name}${!hasSize ? `<span class="tag-warn">SIN TALLE</span>` : ""}</div>
             <div style="font-size:12px; color:var(--muted);">${formatARS(p.price)} · ${p.categories.join(", ")}${hasSize ? ` · Talles: ${sizesTxt}` : ""}</div>
           </div>
           <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
             <button type="button" class="star-btn ${p.featured ? "active" : ""}" title="Destacar en portada" onclick="toggleProductFeatured('${safeId}')">${p.featured ? "⭐" : "☆"}</button>
+            ${hasPhoto ? `<button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" title="Descargar fotos en calidad original" onclick="downloadSingleProductPhotos('${safeId}')">📥 Fotos (${validImgs.length})</button>` : ""}
             <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="editAdminProduct('${safeId}', false)">Editar</button>
             <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="editAdminProduct('${safeId}', true)">Duplicar</button>
             <button type="button" class="btn-danger" onclick="deleteAdminProduct('${safeId}')">Eliminar</button>
@@ -1198,9 +1427,11 @@
     function clearAdminSelection() { state.selectedAdminIds.clear(); renderAdminProductList(); }
     function updateBulkButton() {
       const b = document.getElementById("bulk-edit-btn");
+      const dlB = document.getElementById("bulk-download-btn");
       const clr = document.getElementById("clear-select-btn");
       const n = state.selectedAdminIds.size;
       b.style.display = n > 0 ? "inline-block" : "none";
+      if (dlB) { dlB.style.display = n > 0 ? "inline-block" : "none"; dlB.textContent = `📥 Fotos (${n})`; }
       clr.style.display = n > 0 ? "inline-block" : "none";
       b.textContent = `Editar masivamente (${n})`;
     }
@@ -1525,7 +1756,16 @@
       state.coverDrafts = baseSlots.map((s) => ({ category: s.category || "Camisetas", image: s.image || "" }));
       renderCoverSlotsUI();
 
-      document.getElementById("admin-categories-list").innerHTML = state.categories.map((cat, idx) => `<div style="display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border:1px solid var(--border); border-radius:8px;"><strong>${cat}</strong><button type="button" class="btn-danger" onclick="removeCategory(${idx})">Eliminar</button></div>`).join("");
+      document.getElementById("admin-categories-list").innerHTML = state.categories.map((cat, idx) => {
+        const safeCat = cat.replace(/'/g, "\\'");
+        return `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border:1px solid var(--border); border-radius:8px;">
+          <strong>${cat}</strong>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="downloadCategoryPhotosZip('${safeCat}')">📥 Fotos</button>
+            <button type="button" class="btn-danger" onclick="removeCategory(${idx})">Eliminar</button>
+          </div>
+        </div>`;
+      }).join("");
     }
 
     function renderCoverSlotsUI() {

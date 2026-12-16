@@ -170,6 +170,7 @@
     .imported-card { border:1.5px solid #000; border-radius:12px; padding:16px; margin-bottom:16px; background:#fff; }
     .imported-preview-text { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px; font-size:13px; line-height:1.5; white-space:pre-line; margin:10px 0; }
     .download-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:12px; }
+    .price-list-preview { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:11px; font-size:12.5px; line-height:1.5; white-space:pre-wrap; max-height:180px; overflow-y:auto; margin-top:10px; color:#222; }
     .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); z-index:12000; background:#000; color:#fff; padding:11px 18px; border-radius:999px; font-size:13px; font-weight:700; box-shadow:0 10px 28px rgba(0,0,0,.25); display:none; }
     .toast.show { display:block; }
   </style>
@@ -381,6 +382,36 @@
         </div>
 
         <div class="card-box">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+            <h3 style="font-size:15.5px; font-weight:900;">📋 COPIAR LISTA DE PRECIOS AL PORTAPAPELES</h3>
+            <span style="font-size:12px; color:var(--muted);">Lista para pegar en WhatsApp o Instagram</span>
+          </div>
+          <div class="form-grid" style="margin-bottom:8px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Categoría</label>
+              <select id="price-copy-cat" class="input" onchange="updatePriceListPreview()"></select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Orden</label>
+              <select id="price-copy-order" class="input" onchange="updatePriceListPreview()">
+                <option value="category">Agrupada por categoría</option>
+                <option value="az">Alfabético (A - Z)</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:14px; margin-bottom:10px; font-size:12.5px; font-weight:600;">
+            <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="price-copy-sizes" checked onchange="updatePriceListPreview()" /> Incluir talles en stock
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="price-copy-wholesale" checked onchange="updatePriceListPreview()" /> Incluir descuentos mayoristas
+            </label>
+          </div>
+          <button type="button" class="btn-primary" style="width:100%;" onclick="copySelectedPriceList(this)">📋 Copiar lista de precios al portapapeles</button>
+          <div id="price-list-preview" class="price-list-preview"></div>
+        </div>
+
+        <div class="card-box">
           <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
             <h3 style="font-size:15.5px; font-weight:900;">📥 DESCARGAR FOTOS (CALIDAD ORIGINAL)</h3>
             <span style="font-size:12px; color:var(--muted);">Sin recompresión · Archivos originales</span>
@@ -581,8 +612,44 @@
       window._toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
     }
 
-    function copyTextQuick(txt, okMsg = "Copiado") {
-      navigator.clipboard.writeText(String(txt)).then(() => showToast(okMsg)).catch(() => showToast("No se pudo copiar"));
+    function fallbackCopyText(str, okMsg, btnEl) {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast(okMsg);
+        if (btnEl) flashCopiedButton(btnEl);
+      } catch (e) {
+        showToast("No se pudo copiar");
+      }
+      document.body.removeChild(ta);
+    }
+
+    function flashCopiedButton(btnEl) {
+      if (!btnEl) return;
+      const orig = btnEl.dataset.origText || btnEl.textContent;
+      btnEl.dataset.origText = orig;
+      btnEl.textContent = "✅ ¡Copiada!";
+      clearTimeout(btnEl._copyTimer);
+      btnEl._copyTimer = setTimeout(() => { btnEl.textContent = orig; }, 2200);
+    }
+
+    function copyTextQuick(txt, okMsg = "Copiado", btnEl = null) {
+      const str = String(txt || "");
+      if (!str) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(str).then(() => {
+          showToast(okMsg);
+          if (btnEl) flashCopiedButton(btnEl);
+        }).catch(() => fallbackCopyText(str, okMsg, btnEl));
+      } else {
+        fallbackCopyText(str, okMsg, btnEl);
+      }
     }
 
     function saveProductsCacheSafe(list) {
@@ -623,7 +690,10 @@
           state.products = Array.from(loadedMap.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
           populateStoreFilters();
           renderCatalog();
-          if (document.getElementById("admin-modal").classList.contains("open")) renderAdminProductList();
+          if (document.getElementById("admin-modal").classList.contains("open")) {
+            renderAdminProductList();
+            updatePriceListPreview();
+          }
         }
       }
       saveProductsCacheSafe(state.products);
@@ -985,8 +1055,12 @@
       ].filter(Boolean);
 
       const wa = (state.settings.whatsapp || "5491123226505").replace(/\D/g, "");
+      const waUrl = `https://wa.me/${wa}?text=${encodeURIComponent(lines.join("\n"))}`;
       state.cart = []; saveCart(); closeModal("cart-modal");
-      window.open(`https://wa.me/${wa}?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
+      const win = window.open(waUrl, "_blank");
+      if (!win || win.closed || typeof win.closed === "undefined") {
+        window.location.href = waUrl;
+      }
     }
 
     function closeModal(id) { document.getElementById(id).classList.remove("open"); }
@@ -996,6 +1070,109 @@
     function openAdminPanel() { document.documentElement.classList.add("admin-lock"); document.body.classList.add("admin-lock"); document.getElementById("admin-modal").classList.add("open"); renderAdminFormControls(); renderAdminProductList(); renderAdminCategories(); fillSettingsForm(); loadOrders(); }
     function closeAdminPanel() { document.getElementById("admin-modal").classList.remove("open"); document.documentElement.classList.remove("admin-lock"); document.body.classList.remove("admin-lock"); }
     function switchAdminTab(tabId, btnEl) { document.querySelectorAll(".admin-section").forEach((s) => s.classList.remove("active")); document.querySelectorAll(".admin-tab").forEach((t) => t.classList.remove("active")); document.getElementById(tabId).classList.add("active"); if (btnEl) btnEl.classList.add("active"); }
+
+    /* =========================================================================
+       COPIAR LISTA DE PRECIOS AL PORTAPAPELES (TOTAL O POR CATEGORÍA)
+       ========================================================================= */
+    function buildPriceListText(catFilter = "ALL", orderMode = "category", includeSizes = true, includeWholesale = true) {
+      const today = new Date().toLocaleDateString("es-AR");
+      const targetProducts = catFilter === "ALL"
+        ? [...state.products]
+        : state.products.filter((p) => Array.isArray(p.categories) && p.categories.includes(catFilter));
+
+      if (!targetProducts.length) return "";
+
+      const headerTitle = catFilter === "ALL"
+        ? "LISTA DE PRECIOS COMPLETA"
+        : `LISTA DE PRECIOS — ${catFilter.toUpperCase()}`;
+
+      const lines = [
+        `⚽ *CAMIROSTORE. — ${headerTitle}*`,
+        `📅 Actualizada: ${today}`
+      ];
+
+      const formatProductLine = (p) => {
+        const stockSizes = getOrderedSizes(p.sizes)
+          .filter(([, st]) => st === "stock")
+          .map(([sz]) => sz);
+        const sizePart = includeSizes && stockSizes.length ? ` (Talles: ${stockSizes.join(", ")})` : "";
+        const hasExtraDorsal = Array.isArray(p.dorsales) && p.dorsales.some((d) => Number(d.price) > 0);
+        const pricePrefix = hasExtraDorsal ? "Desde " : "";
+        return `• ${p.name} — *${pricePrefix}${formatARS(p.price)}*${sizePart}`;
+      };
+
+      if (catFilter === "ALL" && orderMode === "category") {
+        state.categories.forEach((cat) => {
+          const catProds = targetProducts.filter((p) => Array.isArray(p.categories) && p.categories.includes(cat));
+          if (catProds.length) {
+            lines.push("", `📂 *${cat.toUpperCase()}*`);
+            catProds.forEach((p) => lines.push(formatProductLine(p)));
+          }
+        });
+        const uncategorized = targetProducts.filter((p) => !Array.isArray(p.categories) || !p.categories.some((c) => state.categories.includes(c)));
+        if (uncategorized.length) {
+          lines.push("", `📂 *OTROS*`);
+          uncategorized.forEach((p) => lines.push(formatProductLine(p)));
+        }
+      } else {
+        const sorted = orderMode === "az"
+          ? [...targetProducts].sort((a, b) => a.name.localeCompare(b.name, "es"))
+          : targetProducts;
+        lines.push("");
+        sorted.forEach((p) => lines.push(formatProductLine(p)));
+      }
+
+      if (includeWholesale) {
+        lines.push(
+          "",
+          `🏷️ *DESCUENTOS MAYORISTAS (surtido):*`,
+          `• +6 prendas: ${formatARS(state.settings.disc6)} OFF c/u`,
+          `• +12 prendas: ${formatARS(state.settings.disc12)} OFF c/u`,
+          `• +18 prendas: ${formatARS(state.settings.disc18)} OFF c/u`
+        );
+      }
+
+      lines.push("", `📲 Consultá y armá tu pedido en nuestra web!`);
+      return lines.join("\n");
+    }
+
+    function updatePriceListPreview() {
+      const catSel = document.getElementById("price-copy-cat");
+      const orderSel = document.getElementById("price-copy-order");
+      const sizesChk = document.getElementById("price-copy-sizes");
+      const wholesaleChk = document.getElementById("price-copy-wholesale");
+      const previewEl = document.getElementById("price-list-preview");
+      if (!previewEl || !catSel) return;
+      const txt = buildPriceListText(
+        catSel.value || "ALL",
+        orderSel?.value || "category",
+        sizesChk ? sizesChk.checked : true,
+        wholesaleChk ? wholesaleChk.checked : true
+      );
+      previewEl.textContent = txt || "No hay productos cargados en esta categoría.";
+    }
+
+    function copySelectedPriceList(btnEl) {
+      const catVal = document.getElementById("price-copy-cat")?.value || "ALL";
+      const orderVal = document.getElementById("price-copy-order")?.value || "category";
+      const sizesVal = document.getElementById("price-copy-sizes")?.checked ?? true;
+      const wholesaleVal = document.getElementById("price-copy-wholesale")?.checked ?? true;
+      const txt = buildPriceListText(catVal, orderVal, sizesVal, wholesaleVal);
+      if (!txt) {
+        showToast("No hay productos en esta categoría");
+        return;
+      }
+      copyTextQuick(txt, "✅ ¡Lista de precios copiada al portapapeles!", btnEl);
+    }
+
+    function copyCategoryPriceList(catName, btnEl) {
+      const txt = buildPriceListText(catName, "category", true, true);
+      if (!txt) {
+        showToast("Esta categoría todavía no tiene productos");
+        return;
+      }
+      copyTextQuick(txt, `✅ ¡Lista de ${catName} copiada!`, btnEl);
+    }
 
     let selectedFormCategories = new Set(["Camisetas"]);
     function renderAdminFormControls() {
@@ -1007,6 +1184,13 @@
       if (dlCatSel) {
         const curDl = dlCatSel.value || state.categories[0] || "";
         dlCatSel.innerHTML = state.categories.map((c) => `<option value="${c}" ${curDl === c ? "selected" : ""}>${c}</option>`).join("");
+      }
+      const priceCopyCatSel = document.getElementById("price-copy-cat");
+      if (priceCopyCatSel) {
+        const curPriceCat = priceCopyCatSel.value || "ALL";
+        priceCopyCatSel.innerHTML = `<option value="ALL" ${curPriceCat === "ALL" ? "selected" : ""}>Todas las categorías (Lista total)</option>` +
+          state.categories.map((c) => `<option value="${c}" ${curPriceCat === c ? "selected" : ""}>${c}</option>`).join("");
+        updatePriceListPreview();
       }
       renderSizeChips(); renderFormDorsales(); renderFormImages();
     }
@@ -1316,7 +1500,7 @@
           const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json());
           state.products.unshift({ id: res?.name || "prod_" + Date.now(), ...payload });
         }
-        saveProductsCacheSafe(state.products); resetProductForm(); populateStoreFilters(); renderAdminProductList(); renderCatalog(); showToast("Producto guardado");
+        saveProductsCacheSafe(state.products); resetProductForm(); populateStoreFilters(); renderAdminProductList(); renderCatalog(); updatePriceListPreview(); showToast("Producto guardado");
       } catch (e) { showToast("Error al guardar"); }
     }
 
@@ -1355,7 +1539,7 @@
       try {
         await fetch(`${FIREBASE_URL}${dbBasePrefix}/products/${encodeURIComponent(id)}.json`, { method: "DELETE" });
         state.products = state.products.filter((p) => p.id !== id); state.selectedAdminIds.delete(id);
-        saveProductsCacheSafe(state.products); renderAdminProductList(); renderCatalog(); showToast("Producto eliminado");
+        saveProductsCacheSafe(state.products); renderAdminProductList(); renderCatalog(); updatePriceListPreview(); showToast("Producto eliminado");
       } catch (e) { showToast("Error al eliminar"); }
     }
 
@@ -1565,6 +1749,7 @@
         closeModal("bulk-modal");
         renderAdminProductList();
         renderCatalog();
+        updatePriceListPreview();
         showToast(`✓ ${tasks.length} productos actualizados`);
       } catch (e) {
         showToast("Error al guardar cambios masivos");
@@ -1589,6 +1774,7 @@
         closeModal("bulk-modal");
         renderAdminProductList();
         renderCatalog();
+        updatePriceListPreview();
         showToast(`✓ ${ids.length} productos eliminados`);
       } catch (e) { showToast("Error al eliminar"); }
     }
@@ -1743,10 +1929,10 @@
       }).join("");
     }
     function toggleImpCat(i, cat) { const it = state.importedItems[i]; if (!it) return; const p = it.categories.indexOf(cat); if (p !== -1) { if (it.categories.length > 1) it.categories.splice(p, 1); } else it.categories.push(cat); renderImportedResults(); }
-    function copyImpText(i) { const it = state.importedItems[i]; if (it) navigator.clipboard.writeText(`${it.name}\n\n${it.description}\n\n💰 PRECIO: ${formatARS(it.price)}`).then(() => showToast("Texto copiado")); }
+    function copyImpText(i) { const it = state.importedItems[i]; if (it) copyTextQuick(`${it.name}\n\n${it.description}\n\n💰 PRECIO: ${formatARS(it.price)}`, "Texto copiado"); }
     function loadImpForm(i) { const it = state.importedItems[i]; if (!it) return; resetProductForm(); document.getElementById("prod-name").value = it.name; document.getElementById("prod-price").value = it.price || ""; document.getElementById("prod-desc").value = it.description; selectedFormCategories = new Set(it.categories); state.formSizes = {}; it.activeSizes.forEach((sz) => (state.formSizes[sz] = "stock")); state.formDorsales = it.dorsales.map((d) => ({ ...d })); renderAdminFormControls(); switchAdminTab("tab-products", document.querySelector('[data-tab="tab-products"]')); document.getElementById("admin-modal").scrollTo({ top: 0, behavior: "smooth" }); showToast("Listo para agregar fotos"); }
-    async function publishImpDirect(i) { const it = state.importedItems[i]; if (!it || it.price <= 0) { showToast("Completá el precio"); return; } const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", featured: false, images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now(), ...payload }); saveProductsCacheSafe(state.products); state.importedItems.splice(i, 1); populateStoreFilters(); renderImportedResults(); renderAdminProductList(); renderCatalog(); showToast("Publicado"); }
-    async function publishAllImported() { const valid = state.importedItems.filter((i) => i.price > 0); if (!valid.length) return; for (const it of valid) { const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", featured: false, images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now() + Math.random(), ...payload }); } saveProductsCacheSafe(state.products); state.importedItems = state.importedItems.filter((i) => i.price <= 0); populateStoreFilters(); renderImportedResults(); renderAdminProductList(); renderCatalog(); showToast("Todos publicados"); }
+    async function publishImpDirect(i) { const it = state.importedItems[i]; if (!it || it.price <= 0) { showToast("Completá el precio"); return; } const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", featured: false, images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now(), ...payload }); saveProductsCacheSafe(state.products); state.importedItems.splice(i, 1); populateStoreFilters(); renderImportedResults(); renderAdminProductList(); renderCatalog(); updatePriceListPreview(); showToast("Publicado"); }
+    async function publishAllImported() { const valid = state.importedItems.filter((i) => i.price > 0); if (!valid.length) return; for (const it of valid) { const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", featured: false, images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now() + Math.random(), ...payload }); } saveProductsCacheSafe(state.products); state.importedItems = state.importedItems.filter((i) => i.price <= 0); populateStoreFilters(); renderImportedResults(); renderAdminProductList(); renderCatalog(); updatePriceListPreview(); showToast("Todos publicados"); }
 
     function renderAdminCategories() {
       document.getElementById("set-show-covers").checked = state.settings.showCovers !== false;
@@ -1758,9 +1944,10 @@
 
       document.getElementById("admin-categories-list").innerHTML = state.categories.map((cat, idx) => {
         const safeCat = cat.replace(/'/g, "\\'");
-        return `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border:1px solid var(--border); border-radius:8px;">
+        return `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border:1px solid var(--border); border-radius:8px; flex-wrap:wrap;">
           <strong>${cat}</strong>
-          <div style="display:flex; gap:6px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-primary" style="padding:6px 10px; font-size:12px;" onclick="copyCategoryPriceList('${safeCat}', this)">📋 Copiar lista</button>
             <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="downloadCategoryPhotosZip('${safeCat}')">📥 Fotos</button>
             <button type="button" class="btn-danger" onclick="removeCategory(${idx})">Eliminar</button>
           </div>
@@ -1866,7 +2053,7 @@
       };
       delete s.mpCheckoutApiUrl;
       await fetch(`${FIREBASE_URL}/settings.json`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) });
-      state.settings = s; applySettingsToUI(); showToast("Configuración guardada");
+      state.settings = s; applySettingsToUI(); updatePriceListPreview(); showToast("Configuración guardada");
     }
 
     async function loadOrders() {

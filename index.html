@@ -77,8 +77,9 @@
     .card-body { padding:14px; display:flex; flex-direction:column; flex:1; gap:8px; }
     .card-cats { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--muted); }
     .card-title { font-size:14.5px; font-weight:800; line-height:1.3; cursor:pointer; }
-    .card-price-row { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+    .card-price-row { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; }
     .card-price { font-size:19px; font-weight:900; letter-spacing:-.4px; }
+    .card-sub-price { font-size:12.5px; font-weight:700; color:var(--muted); }
     .card-old-price { font-size:13px; color:var(--muted); text-decoration:line-through; }
     .card-sizes { display:flex; flex-wrap:wrap; gap:4px; }
     .mini-size { font-size:11px; font-weight:700; padding:2px 6px; border-radius:5px; border:1px solid var(--border); background:var(--surface); }
@@ -170,7 +171,9 @@
     .imported-card { border:1.5px solid #000; border-radius:12px; padding:16px; margin-bottom:16px; background:#fff; }
     .imported-preview-text { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px; font-size:13px; line-height:1.5; white-space:pre-line; margin:10px 0; }
     .download-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:12px; }
-    .price-list-preview { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:11px; font-size:12.5px; line-height:1.5; white-space:pre-wrap; max-height:180px; overflow-y:auto; margin-top:10px; color:#222; }
+    .price-copy-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    @media (max-width:560px) { .price-copy-actions { grid-template-columns:1fr; } }
+    .price-list-preview { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:11px; font-size:12.5px; line-height:1.5; white-space:pre-wrap; max-height:190px; overflow-y:auto; margin-top:10px; color:#222; user-select:all; }
     .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); z-index:12000; background:#000; color:#fff; padding:11px 18px; border-radius:999px; font-size:13px; font-weight:700; box-shadow:0 10px 28px rgba(0,0,0,.25); display:none; }
     .toast.show { display:block; }
   </style>
@@ -401,13 +404,16 @@
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:14px; margin-bottom:10px; font-size:12.5px; font-weight:600;">
             <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="price-copy-sizes" checked onchange="updatePriceListPreview()" /> Incluir talles en stock
+              <input type="checkbox" id="price-copy-sizes" checked onchange="updatePriceListPreview()" /> Incluir talles en stock (lista completa)
             </label>
             <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="price-copy-wholesale" checked onchange="updatePriceListPreview()" /> Incluir descuentos mayoristas
+              <input type="checkbox" id="price-copy-wholesale" checked onchange="updatePriceListPreview()" /> Incluir descuentos mayoristas (lista completa)
             </label>
           </div>
-          <button type="button" class="btn-primary" style="width:100%;" onclick="copySelectedPriceList(this)">📋 Copiar lista de precios al portapapeles</button>
+          <div class="price-copy-actions">
+            <button type="button" class="btn-primary" style="width:100%;" onclick="copySelectedPriceList(this, false)">📋 Copiar lista completa</button>
+            <button type="button" class="btn-secondary" style="width:100%; border:1.5px solid #000; font-weight:800;" onclick="copySelectedPriceList(this, true)">💰 Copiar solo precios</button>
+          </div>
           <div id="price-list-preview" class="price-list-preview"></div>
         </div>
 
@@ -575,6 +581,43 @@
 
     const getDbPath = (node) => `${FIREBASE_URL}${dbBasePrefix}/${node}.json`;
     const formatARS = (num) => "$" + Math.round(Number(num) || 0).toLocaleString("es-AR");
+
+    function formatProductAllPrices(p, bold = true) {
+      const wrap = (val) => (bold ? `*${val}*` : val);
+      const basePrice = Number(p.price) || 0;
+      const dorsales = Array.isArray(p.dorsales) ? p.dorsales : [];
+      const paidDorsales = dorsales.filter((d) => Number(d.price) > 0);
+
+      if (!paidDorsales.length) {
+        return wrap(formatARS(basePrice));
+      }
+
+      const hasSinNombre = dorsales.some((d) => Number(d.price) === 0);
+      const priceGroups = new Map();
+      paidDorsales.forEach((d) => {
+        const finalP = basePrice + (Number(d.price) || 0);
+        if (!priceGroups.has(finalP)) priceGroups.set(finalP, []);
+        priceGroups.get(finalP).push(d.name);
+      });
+
+      const parts = [];
+      if (hasSinNombre || basePrice > 0) {
+        parts.push(`${wrap(formatARS(basePrice))} (Sin dorsal)`);
+      }
+
+      if (priceGroups.size === 1) {
+        const [[onlyPrice, names]] = Array.from(priceGroups.entries());
+        const label = names.length === 1 ? names[0] : "Con dorsal";
+        parts.push(`${wrap(formatARS(onlyPrice))} (${label})`);
+      } else {
+        priceGroups.forEach((names, finalP) => {
+          const label = names.length === 1 ? names[0] : "Con dorsal";
+          parts.push(`${wrap(formatARS(finalP))} (${label})`);
+        });
+      }
+
+      return parts.join(" / ");
+    }
 
     function getCustomSizesList() {
       const set = new Set(Array.isArray(state.settings.customSizes) ? state.settings.customSizes : []);
@@ -828,11 +871,15 @@
     }
 
     function buildProductCardHtml(p) {
-      const hasExtra = Array.isArray(p.dorsales) && p.dorsales.some((d) => Number(d.price) > 0);
+      const paidDorsales = Array.isArray(p.dorsales) ? p.dorsales.filter((d) => Number(d.price) > 0) : [];
+      const uniqueDorsalPrices = Array.from(new Set(paidDorsales.map((d) => (Number(p.price) || 0) + (Number(d.price) || 0))));
+      const extraPriceHtml = uniqueDorsalPrices.length
+        ? `<span class="card-sub-price">· Con dorsal: ${uniqueDorsalPrices.map((v) => formatARS(v)).join(" / ")}</span>`
+        : "";
       const sizesHtml = getOrderedSizes(p.sizes).map(([sz, st]) => `<span class="mini-size ${st === "out" ? "out" : ""}">${sz}</span>`).join("");
       const imgHtml = p.images?.length ? `<img src="${p.images[0]}" alt="" loading="lazy" />` : `<div class="card-placeholder">CAMIROSTORE.</div>`;
       const badgeTxt = p.badge || (p.featured ? "⭐ DESTACADO" : "");
-      return `<article class="product-card"><div class="card-img-wrap" onclick="openProductDetail('${p.id}')">${badgeTxt ? `<span class="card-badge">${badgeTxt}</span>` : ""}${imgHtml}</div><div class="card-body"><div class="card-cats">${p.categories.join(" · ")}</div><h3 class="card-title" onclick="openProductDetail('${p.id}')">${p.name}</h3><div class="card-price-row"><span class="card-price">${hasExtra ? "Desde " : ""}${formatARS(p.price)}</span>${p.oldPrice > p.price ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}</div>${sizesHtml ? `<div class="card-sizes">${sizesHtml}</div>` : ""}<button class="card-cta" onclick="openProductDetail('${p.id}')">Elegir talle</button></div></article>`;
+      return `<article class="product-card"><div class="card-img-wrap" onclick="openProductDetail('${p.id}')">${badgeTxt ? `<span class="card-badge">${badgeTxt}</span>` : ""}${imgHtml}</div><div class="card-body"><div class="card-cats">${p.categories.join(" · ")}</div><h3 class="card-title" onclick="openProductDetail('${p.id}')">${p.name}</h3><div class="card-price-row"><span class="card-price">${formatARS(p.price)}</span>${extraPriceHtml}${p.oldPrice > p.price ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}</div>${sizesHtml ? `<div class="card-sizes">${sizesHtml}</div>` : ""}<button class="card-cta" onclick="openProductDetail('${p.id}')">Elegir talle</button></div></article>`;
     }
 
     function renderCatalog() {
@@ -941,7 +988,7 @@
       const thumbsHtml = p.images?.length > 1 ? `<div class="detail-thumbs">${p.images.map((src, idx) => `<img src="${src}" class="detail-thumb ${idx === 0 ? "active" : ""}" onclick="switchDetailImg(this, '${src}')" />`).join("")}</div>` : "";
       const sizeEntries = getOrderedSizes(p.sizes);
       const sizesHtml = sizeEntries.length ? `<div class="option-group"><span class="option-label">Seleccioná tu talle:</span><div class="option-pills">${sizeEntries.map(([sz, st]) => `<button class="opt-pill ${currentDetailState.size === sz ? "active" : ""}" ${st === "out" ? "disabled" : ""} onclick="selectDetailSize('${sz.replace(/'/g, "\\'")}')">${sz} ${st === "out" ? "(Agotado)" : ""}</button>`).join("")}</div></div>` : "";
-      const dorsalesHtml = dorsales.length ? `<div class="option-group"><span class="option-label">Opción de dorsal / nombre:</span><div class="option-pills">${dorsales.map((d, idx) => `<button class="opt-pill ${currentDetailState.dorsalIndex === idx ? "active" : ""}" onclick="selectDetailDorsal(${idx})">${d.name} ${Number(d.price) > 0 ? `(+${formatARS(d.price)})` : ""}</button>`).join("")}</div></div>` : "";
+      const dorsalesHtml = dorsales.length ? `<div class="option-group"><span class="option-label">Opción de dorsal / nombre:</span><div class="option-pills">${dorsales.map((d, idx) => `<button class="opt-pill ${currentDetailState.dorsalIndex === idx ? "active" : ""}" onclick="selectDetailDorsal(${idx})">${d.name} (${formatARS(p.price + (Number(d.price) || 0))})</button>`).join("")}</div></div>` : "";
       const payInfo = `<div style="margin-top:8px; font-size:12px; color:var(--muted);">🏦 Pago únicamente por transferencia bancaria</div>`;
       document.getElementById("product-detail-content").innerHTML = `<div class="detail-grid"><div>${mainImg}${thumbsHtml}</div><div><div class="card-cats" style="margin-bottom:5px;">${p.categories.join(" · ")}</div><h2 style="font-size:20px; font-weight:900; margin-bottom:8px;">${p.name}</h2><div class="card-price-row"><span style="font-size:25px; font-weight:900;">${formatARS(activePrice)}</span>${p.oldPrice > activePrice ? `<span class="card-old-price">${formatARS(p.oldPrice)}</span>` : ""}</div><div class="wholesale-box"><strong>Precios mayoristas llevando surtido:</strong><br/>+6 prendas: <strong>${formatARS(p6)}</strong> c/u (-${formatARS(d6)}) · +12 prendas: <strong>${formatARS(p12)}</strong> c/u (-${formatARS(d12)}) · +18 prendas: <strong>${formatARS(p18)}</strong> c/u (-${formatARS(d18)})</div>${sizesHtml}${dorsalesHtml}<button class="btn-primary" style="width:100%; padding:14px; margin-top:16px; font-size:14px;" onclick="addCurrentToCart()">Agregar al carrito — ${formatARS(activePrice)}</button>${payInfo}${p.description ? `<div class="detail-desc">${p.description}</div>` : ""}</div></div>`;
     }
@@ -1072,16 +1119,44 @@
     function switchAdminTab(tabId, btnEl) { document.querySelectorAll(".admin-section").forEach((s) => s.classList.remove("active")); document.querySelectorAll(".admin-tab").forEach((t) => t.classList.remove("active")); document.getElementById(tabId).classList.add("active"); if (btnEl) btnEl.classList.add("active"); }
 
     /* =========================================================================
-       COPIAR LISTA DE PRECIOS AL PORTAPAPELES (TOTAL O POR CATEGORÍA)
+       COPIAR LISTA DE PRECIOS AL PORTAPAPELES (LISTA COMPLETA O SOLO PRECIOS)
        ========================================================================= */
-    function buildPriceListText(catFilter = "ALL", orderMode = "category", includeSizes = true, includeWholesale = true) {
-      const today = new Date().toLocaleDateString("es-AR");
+    let lastOnlyPricesPreview = false;
+
+    function buildPriceListText(catFilter = "ALL", orderMode = "category", includeSizes = true, includeWholesale = true, onlyPrices = false) {
       const targetProducts = catFilter === "ALL"
         ? [...state.products]
         : state.products.filter((p) => Array.isArray(p.categories) && p.categories.includes(catFilter));
 
       if (!targetProducts.length) return "";
 
+      if (onlyPrices) {
+        const formatOnlyPriceLine = (p) => `• ${p.name} — ${formatProductAllPrices(p, true)}`;
+        if (catFilter === "ALL" && orderMode === "category") {
+          const lines = [];
+          state.categories.forEach((cat) => {
+            const catProds = targetProducts.filter((p) => Array.isArray(p.categories) && p.categories.includes(cat));
+            if (catProds.length) {
+              if (lines.length) lines.push("");
+              lines.push(`*${cat.toUpperCase()}*`);
+              catProds.forEach((p) => lines.push(formatOnlyPriceLine(p)));
+            }
+          });
+          const uncategorized = targetProducts.filter((p) => !Array.isArray(p.categories) || !p.categories.some((c) => state.categories.includes(c)));
+          if (uncategorized.length) {
+            if (lines.length) lines.push("");
+            lines.push(`*OTROS*`);
+            uncategorized.forEach((p) => lines.push(formatOnlyPriceLine(p)));
+          }
+          return lines.join("\n");
+        }
+        const sorted = orderMode === "az"
+          ? [...targetProducts].sort((a, b) => a.name.localeCompare(b.name, "es"))
+          : targetProducts;
+        return sorted.map(formatOnlyPriceLine).join("\n");
+      }
+
+      const today = new Date().toLocaleDateString("es-AR");
       const headerTitle = catFilter === "ALL"
         ? "LISTA DE PRECIOS COMPLETA"
         : `LISTA DE PRECIOS — ${catFilter.toUpperCase()}`;
@@ -1096,9 +1171,7 @@
           .filter(([, st]) => st === "stock")
           .map(([sz]) => sz);
         const sizePart = includeSizes && stockSizes.length ? ` (Talles: ${stockSizes.join(", ")})` : "";
-        const hasExtraDorsal = Array.isArray(p.dorsales) && p.dorsales.some((d) => Number(d.price) > 0);
-        const pricePrefix = hasExtraDorsal ? "Desde " : "";
-        return `• ${p.name} — *${pricePrefix}${formatARS(p.price)}*${sizePart}`;
+        return `• ${p.name} — ${formatProductAllPrices(p, true)}${sizePart}`;
       };
 
       if (catFilter === "ALL" && orderMode === "category") {
@@ -1136,7 +1209,8 @@
       return lines.join("\n");
     }
 
-    function updatePriceListPreview() {
+    function updatePriceListPreview(onlyPrices = lastOnlyPricesPreview) {
+      lastOnlyPricesPreview = onlyPrices;
       const catSel = document.getElementById("price-copy-cat");
       const orderSel = document.getElementById("price-copy-order");
       const sizesChk = document.getElementById("price-copy-sizes");
@@ -1147,31 +1221,39 @@
         catSel.value || "ALL",
         orderSel?.value || "category",
         sizesChk ? sizesChk.checked : true,
-        wholesaleChk ? wholesaleChk.checked : true
+        wholesaleChk ? wholesaleChk.checked : true,
+        onlyPrices
       );
       previewEl.textContent = txt || "No hay productos cargados en esta categoría.";
     }
 
-    function copySelectedPriceList(btnEl) {
+    function copySelectedPriceList(btnEl, onlyPrices = false) {
+      updatePriceListPreview(onlyPrices);
       const catVal = document.getElementById("price-copy-cat")?.value || "ALL";
       const orderVal = document.getElementById("price-copy-order")?.value || "category";
       const sizesVal = document.getElementById("price-copy-sizes")?.checked ?? true;
       const wholesaleVal = document.getElementById("price-copy-wholesale")?.checked ?? true;
-      const txt = buildPriceListText(catVal, orderVal, sizesVal, wholesaleVal);
+      const txt = buildPriceListText(catVal, orderVal, sizesVal, wholesaleVal, onlyPrices);
       if (!txt) {
         showToast("No hay productos en esta categoría");
         return;
       }
-      copyTextQuick(txt, "✅ ¡Lista de precios copiada al portapapeles!", btnEl);
+      const msg = onlyPrices
+        ? "✅ ¡Solo precios copiados al portapapeles!"
+        : "✅ ¡Lista de precios completa copiada!";
+      copyTextQuick(txt, msg, btnEl);
     }
 
-    function copyCategoryPriceList(catName, btnEl) {
-      const txt = buildPriceListText(catName, "category", true, true);
+    function copyCategoryPriceList(catName, btnEl, onlyPrices = false) {
+      const txt = buildPriceListText(catName, "category", true, true, onlyPrices);
       if (!txt) {
         showToast("Esta categoría todavía no tiene productos");
         return;
       }
-      copyTextQuick(txt, `✅ ¡Lista de ${catName} copiada!`, btnEl);
+      const msg = onlyPrices
+        ? `✅ ¡Precios de ${catName} copiados!`
+        : `✅ ¡Lista completa de ${catName} copiada!`;
+      copyTextQuick(txt, msg, btnEl);
     }
 
     let selectedFormCategories = new Set(["Camisetas"]);
@@ -1925,11 +2007,11 @@
       c.innerHTML = `<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:10px;"><h3 style="font-size:15px; font-weight:900;">RESULTADO (${state.importedItems.length})</h3>${batch}</div>` + state.importedItems.map((it, idx) => {
         const pl = it.price <= 0 ? "Precio no detectado" : it.dorsales.length > 1 ? `Sin dorsal: ${formatARS(it.price)} · Con dorsal: ${formatARS(it.dorsalPrice)}` : `Precio: ${formatARS(it.price)}`;
         const ch = state.categories.map((cat) => `<button type="button" class="toggle-chip ${it.categories.includes(cat) ? "active" : ""}" style="padding:5px 10px; font-size:12px;" onclick="toggleImpCat(${idx}, '${cat.replace(/'/g, "\\'")}')">${it.categories.includes(cat) ? "✓ " : ""}${cat}</button>`).join("");
-        return `<div class="imported-card"><div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><div><h4 style="font-size:15px; font-weight:900;">${it.name}</h4><div style="color:var(--green); font-weight:800; font-size:13px;">${pl}</div></div><button type="button" class="btn-primary" style="padding:6px 11px; font-size:11.5px;" onclick="copyImpText(${idx})">Copiar texto</button></div><div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:8px;">${ch}</div><div style="font-size:12.5px; margin-top:8px;"><strong>Talles:</strong> ${it.activeSizes.join(", ")}</div>${it.dorsales.length ? `<div style="font-size:12.5px; margin-top:4px;"><strong>Dorsales:</strong> ${it.dorsales.map((d) => `${d.name} (${d.price > 0 ? "+" + formatARS(d.price) : "$0"})`).join(" · ")}</div>` : ""}<div class="imported-preview-text">${it.description}</div><div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="btn-primary" style="flex:2; min-width:200px;" onclick="loadImpForm(${idx})">CARGAR EN FORMULARIO Y SUMAR FOTOS →</button><button type="button" class="btn-secondary" style="flex:1; min-width:140px;" onclick="publishImpDirect(${idx})">Publicar ya</button></div></div>`;
+        return `<div class="imported-card"><div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><div><h4 style="font-size:15px; font-weight:900;">${it.name}</h4><div style="color:var(--green); font-weight:800; font-size:13px;">${pl}</div></div><button type="button" class="btn-primary" style="padding:6px 11px; font-size:11.5px;" onclick="copyImpText(${idx})">Copiar texto</button></div><div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:8px;">${ch}</div><div style="font-size:12.5px; margin-top:8px;"><strong>Talles:</strong> ${it.activeSizes.join(", ")}</div>${it.dorsales.length ? `<div style="font-size:12.5px; margin-top:4px;"><strong>Dorsales:</strong> ${it.dorsales.map((d) => `${d.name} (${formatARS(it.price + (Number(d.price) || 0))})`).join(" · ")}</div>` : ""}<div class="imported-preview-text">${it.description}</div><div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="btn-primary" style="flex:2; min-width:200px;" onclick="loadImpForm(${idx})">CARGAR EN FORMULARIO Y SUMAR FOTOS →</button><button type="button" class="btn-secondary" style="flex:1; min-width:140px;" onclick="publishImpDirect(${idx})">Publicar ya</button></div></div>`;
       }).join("");
     }
     function toggleImpCat(i, cat) { const it = state.importedItems[i]; if (!it) return; const p = it.categories.indexOf(cat); if (p !== -1) { if (it.categories.length > 1) it.categories.splice(p, 1); } else it.categories.push(cat); renderImportedResults(); }
-    function copyImpText(i) { const it = state.importedItems[i]; if (it) copyTextQuick(`${it.name}\n\n${it.description}\n\n💰 PRECIO: ${formatARS(it.price)}`, "Texto copiado"); }
+    function copyImpText(i) { const it = state.importedItems[i]; if (it) copyTextQuick(`${it.name}\n\n${it.description}\n\n💰 PRECIO: ${formatProductAllPrices(it, false)}`, "Texto copiado"); }
     function loadImpForm(i) { const it = state.importedItems[i]; if (!it) return; resetProductForm(); document.getElementById("prod-name").value = it.name; document.getElementById("prod-price").value = it.price || ""; document.getElementById("prod-desc").value = it.description; selectedFormCategories = new Set(it.categories); state.formSizes = {}; it.activeSizes.forEach((sz) => (state.formSizes[sz] = "stock")); state.formDorsales = it.dorsales.map((d) => ({ ...d })); renderAdminFormControls(); switchAdminTab("tab-products", document.querySelector('[data-tab="tab-products"]')); document.getElementById("admin-modal").scrollTo({ top: 0, behavior: "smooth" }); showToast("Listo para agregar fotos"); }
     async function publishImpDirect(i) { const it = state.importedItems[i]; if (!it || it.price <= 0) { showToast("Completá el precio"); return; } const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", featured: false, images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now(), ...payload }); saveProductsCacheSafe(state.products); state.importedItems.splice(i, 1); populateStoreFilters(); renderImportedResults(); renderAdminProductList(); renderCatalog(); updatePriceListPreview(); showToast("Publicado"); }
     async function publishAllImported() { const valid = state.importedItems.filter((i) => i.price > 0); if (!valid.length) return; for (const it of valid) { const sz = {}; it.activeSizes.forEach((s) => (sz[s] = "stock")); const payload = { name: it.name, categories: [...it.categories], price: it.price, oldPrice: 0, badge: "", featured: false, images: [], sizes: sz, dorsales: [...it.dorsales], description: it.description, createdAt: Date.now() }; const res = await fetch(getDbPath("products"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((r) => r.json()); state.products.unshift({ id: res?.name || "prod_" + Date.now() + Math.random(), ...payload }); } saveProductsCacheSafe(state.products); state.importedItems = state.importedItems.filter((i) => i.price <= 0); populateStoreFilters(); renderImportedResults(); renderAdminProductList(); renderCatalog(); updatePriceListPreview(); showToast("Todos publicados"); }
@@ -1947,7 +2029,8 @@
         return `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border:1px solid var(--border); border-radius:8px; flex-wrap:wrap;">
           <strong>${cat}</strong>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn-primary" style="padding:6px 10px; font-size:12px;" onclick="copyCategoryPriceList('${safeCat}', this)">📋 Copiar lista</button>
+            <button type="button" class="btn-primary" style="padding:6px 10px; font-size:12px;" onclick="copyCategoryPriceList('${safeCat}', this, false)">📋 Lista completa</button>
+            <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px; border-color:#000;" onclick="copyCategoryPriceList('${safeCat}', this, true)">💰 Solo precios</button>
             <button type="button" class="btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="downloadCategoryPhotosZip('${safeCat}')">📥 Fotos</button>
             <button type="button" class="btn-danger" onclick="removeCategory(${idx})">Eliminar</button>
           </div>
